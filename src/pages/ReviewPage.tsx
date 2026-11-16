@@ -721,32 +721,6 @@ export default function ReviewPage() {
     }
   };
 
-  // Mature path: persist the sentence and advance immediately, no AI roundtrip.
-  const handleGenerationQuickSave = async () => {
-    if (!currentItem) return;
-    await saveContext.mutateAsync({
-      word_id: currentItem.word.id,
-      sentence: generationText.trim(),
-      source_label: 'My sentence',
-    });
-    markGenerated(currentItem.word.id);
-    if (synonyms.length > 0) {
-      setPhase('synonyms');
-    } else {
-      setGenerationText('');
-      setGenerationSaved(false);
-      setAiFeedback(null);
-      setAiLoading(false);
-      setAiError(null);
-      if (currentIndex + 1 >= totalWords) {
-        setPhase('summary');
-      } else {
-        setCurrentIndex(prev => prev + 1);
-        setPhase('battle');
-      }
-    }
-  };
-
   const handleNextWord = async () => {
     if (!currentItem) return;
     await saveContext.mutateAsync({
@@ -917,7 +891,6 @@ export default function ReviewPage() {
               onConnectorChange={setActiveConnector}
               onGenerationTextChange={setGenerationText}
               onSave={handleGenerationSave}
-              onSaveQuick={handleGenerationQuickSave}
               onNextWord={handleNextWord}
               onRetry={handleGenerationRetry}
               tier={currentTier}

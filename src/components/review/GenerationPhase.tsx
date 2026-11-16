@@ -25,7 +25,6 @@ interface GenerationPhaseProps {
   onConnectorChange: (id: string | null) => void;
   onGenerationTextChange: (value: string) => void;
   onSave: () => void;
-  onSaveQuick: () => void;        // mature path: save sentence, skip AI roundtrip
   onNextWord: () => void;
   onRetry: () => void;
   // New context for tiered + topic-aware production
@@ -956,7 +955,7 @@ function Toolkit({
 export function GenerationPhase({
   currentItem, currentIndex, totalWords, generationText, generationSaved,
   aiFeedback, aiLoading, aiError, isSaving,
-  onGenerationTextChange, onSave, onSaveQuick, onNextWord, onRetry,
+  onGenerationTextChange, onSave, onNextWord, onRetry,
   tier, topic, priorSentence, roastMode, onToggleRoast, collocations,
 }: GenerationPhaseProps) {
   const word = currentItem.word.word;
@@ -1056,7 +1055,7 @@ export function GenerationPhase({
   const canSubmit = !!text && !isSaving && !aiLoading;
   const submit = () => {
     if (!canSubmit) return;
-    if (tier === 'mature') onSaveQuick(); else onSave();
+    onSave();
   };
 
   const openPalette = () => {
@@ -1278,23 +1277,11 @@ export function GenerationPhase({
                   <Command className="h-4 w-4" />
                 </button>
 
-                {tier === 'mature' && (
-                  <button
-                    onClick={onSave}
-                    disabled={!canSubmit}
-                    title="Audit with AI"
-                    className="shrink-0 w-11 h-11 rounded-full flex items-center justify-center text-zinc-500 hover:text-zinc-900 transition-colors disabled:opacity-30"
-                    style={{ background: '#fff', border: '1px solid rgba(15,23,20,0.1)' }}
-                  >
-                    <Sparkles className="h-4 w-4" />
-                  </button>
-                )}
-
                 <motion.button
                   onClick={submit}
                   disabled={!canSubmit}
                   whileTap={canSubmit ? { scale: 0.9 } : undefined}
-                  title={tier === 'mature' ? 'Save (Enter)' : 'Send for review (Enter)'}
+                  title="Send for review (Enter)"
                   className="shrink-0 w-12 h-12 rounded-full flex items-center justify-center transition-all"
                   style={{
                     background: canSubmit ? HERO_GREEN : '#e4e4e7',
