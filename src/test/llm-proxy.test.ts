@@ -16,6 +16,7 @@ const sampleParams: Record<string, Record<string, unknown>> = {
   word_bundle: { word: "errand", style: "daily" },
   score_writing: { prompt: "Some say X. Discuss.", question_type: "opinion", user_text: "Government must invest in parks." },
   writing_tip: { prompt: "Some say X. Discuss.", question_type: "opinion", domain: "society" },
+  explain_habits: { habits: ["Lowercases the pronoun 'i' mid-sentence."] },
 };
 
 const rows = (over: Partial<LearnerRows> = {}): LearnerRows => ({ ...emptyRows(), ...over });

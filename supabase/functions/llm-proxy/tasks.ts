@@ -686,6 +686,42 @@ Domain: ${str(p, 'domain')}
 
 Write one sharp framing tip for this exact prompt, per the voice contract. Return JSON only.`,
   },
+
+  // --- Turn the coach's notes on the learner into mini-lessons (Progress) ---
+  explain_habits: {
+    params: {
+      habits: { kind: 'list', maxItems: 12, maxLength: 300 },
+    },
+    temperature: 0.3,
+    thinking: 'low',
+    context: [],
+    system: () => `You are a patient English teacher. You get short notes a coach wrote about one learner's English. Turn each real problem into a tiny lesson the learner can act on.
+
+RULES:
+- The learner is not a native speaker. Use very easy English: short sentences, everyday words, no grammar jargon (if you must use a term, explain it in a few words).
+- Skip notes that only praise or describe something done right. Merge notes that describe the same problem.
+- "wrong" is the learner's own mistake when the note quotes one; otherwise a short typical example of that mistake. "right" is the same sentence corrected — change only what fixes the problem.
+- In "why", wrap the single most important phrase (2–6 words, the part the learner must remember) in **double asterisks**. Exactly one marked phrase; no other formatting anywhere.
+- Keep every field short. Never more than 5 lessons; most important first.
+${JSON_ONLY}
+
+Respond with EXACTLY this shape:
+{
+  "lessons": [
+    {
+      "title": "2–4 word name of the habit, e.g. \\"Capital I\\"",
+      "why": "one or two short sentences: what goes wrong and why it matters",
+      "wrong": "example sentence with the mistake",
+      "right": "the same sentence, fixed",
+      "rule": "one short rule to remember, starting with a verb"
+    }
+  ]
+}`,
+    user: p => `Coach's notes about this learner:
+${list(p, 'habits').map(h => `- ${h}`).join('\n')}
+
+Write the lessons. Return JSON only.`,
+  },
 };
 
 // Checks the client's params against the task's spec. Returns the cleaned

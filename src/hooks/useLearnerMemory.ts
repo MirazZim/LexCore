@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
+import { explainHabits, type HabitLesson } from '@/lib/llm';
 
 // Notes are merged into the profile every this-many notes; must match
 // COMPACT_EVERY in supabase/functions/llm-proxy/memory.ts.
@@ -46,6 +47,29 @@ export function useLearnerMemory() {
         recentNotes: (notes.data ?? []) as LearnerNote[],
         pendingCount: pending.count ?? 0,
       };
+    },
+  });
+}
+
+// v2: lessons mark their key phrase with **…**; older cached lessons don't
+const LESSONS_CACHE = 'lexcore.habitLessons.v2';
+
+/** The coach's notes rewritten as easy mini-lessons. Only re-asks the AI when
+ *  the notes change; the last answer is kept in localStorage between visits. */
+export function useHabitLessons(habits: string[]) {
+  const key = habits.join('\n');
+  return useQuery({
+    queryKey: ['habit_lessons', key],
+    enabled: habits.length > 0,
+    staleTime: Infinity,
+    queryFn: async (): Promise<HabitLesson[]> => {
+      try {
+        const cached = JSON.parse(localStorage.getItem(LESSONS_CACHE) ?? 'null');
+        if (cached?.key === key && Array.isArray(cached.lessons)) return cached.lessons;
+      } catch { /* no cache */ }
+      const lessons = await explainHabits(habits);
+      try { localStorage.setItem(LESSONS_CACHE, JSON.stringify({ key, lessons })); } catch { /* storage full or blocked */ }
+      return lessons;
     },
   });
 }

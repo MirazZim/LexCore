@@ -554,3 +554,28 @@ export async function generateCREIPrompt(opts: CREIPromptOptions = {}): Promise<
 
   return { prompt, questionType, domain, tip };
 }
+
+// --- Coach's notes → mini-lessons (Progress page) ---
+export interface HabitLesson {
+  title: string;
+  /** May wrap its key phrase in **double asterisks**. */
+  why: string;
+  wrong: string;
+  right: string;
+  rule: string;
+}
+
+export async function explainHabits(habits: string[]): Promise<HabitLesson[]> {
+  const content = await callTask('explain_habits', { habits: habits.slice(0, 12) });
+  const raw = parseLLMJson<{ lessons?: unknown }>(content, 'explainHabits');
+  const lessons = Array.isArray(raw?.lessons) ? raw.lessons : [];
+  const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  // Only "why" may carry a **key phrase** marker; strip stray ones elsewhere
+  const plain = (v: unknown) => text(v).replace(/\*\*/g, '');
+  return lessons
+    .map((l: Record<string, unknown>) => ({
+      title: plain(l?.title), why: text(l?.why), wrong: plain(l?.wrong), right: plain(l?.right), rule: plain(l?.rule),
+    }))
+    .filter(l => l.title && l.why)
+    .slice(0, 5);
+}

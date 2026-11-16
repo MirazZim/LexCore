@@ -10,6 +10,7 @@ import type { ReviewTier } from '@/lib/fsrs';
 import type { DailyTopic } from '@/lib/topic-of-day';
 import { mintTrophy } from '@/lib/trophies';
 import { getWordPos } from '@/lib/word-pos';
+import { wordDiff } from '@/lib/word-diff';
 
 interface GenerationPhaseProps {
   currentItem: DueWordItem;
@@ -1542,22 +1543,7 @@ function FeedbackLine({ tone, children }: { tone: keyof typeof NOTE_TONES; child
 /** Word-level diff of the learner's sentence against its correction:
  *  removed words struck through in red, added words in bold green. */
 function CorrectionDiff({ from, to }: { from: string; to: string }) {
-  const a = from.trim().split(/\s+/);
-  const b = to.trim().split(/\s+/);
-  // Longest common subsequence table, filled from the end
-  const lcs = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
-  for (let i = a.length - 1; i >= 0; i--) {
-    for (let j = b.length - 1; j >= 0; j--) {
-      lcs[i][j] = a[i] === b[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
-    }
-  }
-  const parts: { text: string; kind: 'same' | 'del' | 'add' }[] = [];
-  let i = 0, j = 0;
-  while (i < a.length || j < b.length) {
-    if (i < a.length && j < b.length && a[i] === b[j]) { parts.push({ text: a[i++], kind: 'same' }); j++; }
-    else if (j < b.length && (i >= a.length || lcs[i][j + 1] >= lcs[i + 1][j])) parts.push({ text: b[j++], kind: 'add' });
-    else parts.push({ text: a[i++], kind: 'del' });
-  }
+  const parts = wordDiff(from, to);
   return (
     <>
       {parts.map((p, k) => (
