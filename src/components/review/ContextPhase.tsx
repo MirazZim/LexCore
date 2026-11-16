@@ -456,7 +456,93 @@ function GoalKeeper({ kick, delay }: { kick: KeeperKick | null; delay: number })
  * ball in the net; misses clip the bar, rattle the post or fly wide/over,
  * tagged with what was actually typed.
  */
-function PenaltyScene({ attempts, kick }: { attempts: SpellingAttempt[]; kick: SpellingAttempt | null }) {
+/** Letter-level comparison of a misspelling with the right word: marks the
+ *  letters in `wrong` that don't belong, and the letters in `right` that the
+ *  learner left out or swapped. */
+function letterDiff(wrong: string, right: string) {
+  const a = wrong.toLowerCase(), b = right.toLowerCase();
+  const lcs = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) {
+      lcs[i][j] = a[i] === b[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+    }
+  }
+  const wrongKeep = new Array<boolean>(a.length).fill(false);
+  const rightKeep = new Array<boolean>(b.length).fill(false);
+  let i = 0, j = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { wrongKeep[i++] = true; rightKeep[j++] = true; }
+    else if (lcs[i + 1][j] >= lcs[i][j + 1]) i++;
+    else j++;
+  }
+  return { wrongKeep, rightKeep };
+}
+
+function MarkedWord({ text, keep, tone }: { text: string; keep: boolean[]; tone: 'wrong' | 'right' }) {
+  return (
+    <span className="tracking-wide">
+      {[...text].map((ch, k) =>
+        keep[k]
+          ? <span key={k}>{ch}</span>
+          : (
+            <span
+              key={k}
+              className="rounded-[3px] px-[1px] underline decoration-2 underline-offset-4"
+              style={tone === 'wrong'
+                ? { color: '#fb7185', background: 'rgba(244,63,94,0.18)', textDecorationColor: '#f43f5e' }
+                : { color: '#34d399', background: 'rgba(16,185,129,0.18)', textDecorationColor: '#10b981' }}
+            >
+              {ch}
+            </span>
+          )
+      )}
+    </span>
+  );
+}
+
+/** Each distinct misspelling (newest first) next to the correct spelling. */
+function Misspellings({ attempts, word }: { attempts: SpellingAttempt[]; word: string }) {
+  const seen = new Set<string>();
+  const wrong = attempts
+    .filter(a => !a.wasCorrect && a.userAnswer.trim())
+    .map(a => a.userAnswer.trim())
+    .filter(w => {
+      const k = w.toLowerCase();
+      if (k === word.toLowerCase() || seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    })
+    .slice(0, 3);
+  if (!wrong.length) return null;
+
+  return (
+    <div className="shrink-0 hidden lg:block px-6 pb-5">
+      <div className="rounded-2xl px-4 py-3" style={{ background: 'rgba(244,63,94,0.06)', border: '1px solid rgba(244,63,94,0.22)' }}>
+        <p className="text-[10px] uppercase tracking-[0.2em] font-bold text-rose-300/80 mb-2">
+          Your misspellings — learn from these
+        </p>
+        <div className="space-y-2">
+          {wrong.map(w => {
+            const { wrongKeep, rightKeep } = letterDiff(w, word);
+            return (
+              <div key={w} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[19px] font-bold" style={{ fontFamily: "'Space Grotesk', sans-serif" }}>
+                <span className="text-zinc-400">
+                  <MarkedWord text={w} keep={wrongKeep} tone="wrong" />
+                </span>
+                <ArrowRight className="h-4 w-4 text-zinc-500 self-center" />
+                <span className="text-white">
+                  <MarkedWord text={word} keep={rightKeep} tone="right" />
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PenaltyScene({ attempts, kick, word }: { attempts: SpellingAttempt[]; kick: SpellingAttempt | null; word: string }) {
   // Only the current kick is played out on the pitch; history lives in the
   // scoreboard + shootout tracker. Before submitting, the ball waits on the spot.
   const latest = kick ? { attempt: kick, shot: planShot(kick) } : null;
@@ -771,6 +857,8 @@ function PenaltyScene({ attempts, kick }: { attempts: SpellingAttempt[]; kick: S
           );
         })}
       </div>
+
+      <Misspellings attempts={attempts} word={word} />
     </div>
   );
 }
@@ -1051,7 +1139,7 @@ export function ContextPhase({
     >
       {/* ── Pitch: penalty record for this word ──────────────────────── */}
       <div className="rv-glass rounded-[2rem] overflow-hidden shrink-0 h-40 lg:h-auto lg:w-[44%]">
-        <PenaltyScene attempts={attemptHistory} kick={clozeSubmitted ? currentKick : null} />
+        <PenaltyScene attempts={attemptHistory} kick={clozeSubmitted ? currentKick : null} word={currentItem.word.word} />
       </div>
 
       {/* ── Theater ─────────────────────────────────────────────────── */}

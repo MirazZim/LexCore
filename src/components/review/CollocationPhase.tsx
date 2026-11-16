@@ -210,8 +210,8 @@ function Chain({ states }: { states: LinkState[] }) {
 // ── Action buttons ────────────────────────────────────────────────
 // Main action in the hero's green: icon tile, label with a one-line hint, and
 // the Enter key it answers to.
-function PrimaryAction({ onClick, icon: Icon, label, hint }: {
-  onClick: () => void; icon: React.ElementType; label: string; hint: string;
+function PrimaryAction({ onClick, icon: Icon, label, hint, enterKey = true }: {
+  onClick: () => void; icon: React.ElementType; label: string; hint: string; enterKey?: boolean;
 }) {
   return (
     <button
@@ -231,7 +231,9 @@ function PrimaryAction({ onClick, icon: Icon, label, hint }: {
         <span className="text-[10px] font-medium mt-1 truncate" style={{ color: 'rgba(209,250,229,0.7)' }}>{hint}</span>
       </span>
       <ArrowRight className="h-4 w-4 shrink-0 transition-transform duration-200 group-hover:translate-x-0.5" />
-      <kbd className="hidden sm:inline-flex items-center justify-center h-5 min-w-5 px-1 rounded-md text-[10px] font-semibold" style={{ background: 'rgba(255,255,255,0.14)' }}>↵</kbd>
+      {enterKey && (
+        <kbd className="hidden sm:inline-flex items-center justify-center h-5 min-w-5 px-1 rounded-md text-[10px] font-semibold" style={{ background: 'rgba(255,255,255,0.14)' }}>↵</kbd>
+      )}
     </button>
   );
 }
@@ -373,19 +375,25 @@ export function CollocationPhase({
     else setCardIndex(i => i + 1);
   };
 
-  // Keyboard: 1–4 to pick, Enter to move on. Ignores key-repeat so a held Enter
-  // can't chain through cards or carry over from the previous phase.
+  // Keyboard: 1–4 to pick, Enter skips straight to writing, Tab skips to the
+  // next word. Ignores key-repeat
+  // so a held Enter can't carry over from the previous phase.
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (e.repeat) return;
-      if (allDone) {
-        if (e.key === 'Enter') onNext();
-        return;
-      }
       if (e.key === 'Enter') {
-        advance();
+        // Keep this Enter from also typing a new line into the writing box
+        e.preventDefault();
+        onNext();
         return;
       }
+      if (e.key === 'Tab' && !e.shiftKey) {
+        // Tab skips the rest of this word instead of moving focus
+        e.preventDefault();
+        onSkipWord();
+        return;
+      }
+      if (allDone) return;
       const n = Number(e.key);
       if (challenge && n >= 1 && n <= challenge.options.length) pick(challenge.options[n - 1]);
     };
@@ -729,6 +737,7 @@ export function CollocationPhase({
                         >
                           <PrimaryAction
                             onClick={advance}
+                            enterKey={false}
                             icon={Link2}
                             label={isLast ? 'Finish the chain' : 'Next link'}
                             hint={isLast ? 'See how the chain held up' : `Link ${cardIndex + 2} of ${total}`}
@@ -742,9 +751,9 @@ export function CollocationPhase({
                           animate={{ opacity: 1 }}
                           className="h-12 flex items-center justify-center gap-2"
                         >
-                          <QuietAction onClick={onNext} icon={PenLine}>Skip to writing</QuietAction>
+                          <QuietAction onClick={onNext} icon={PenLine}>Skip to writing ↵</QuietAction>
                           <QuietAction onClick={onSkipWord} icon={SkipForward}>
-                            {isLastWord ? 'Finish session' : 'Next word'}
+                            {isLastWord ? 'Finish session' : 'Next word'} ⇥
                           </QuietAction>
                         </motion.div>
                       )}

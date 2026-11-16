@@ -240,6 +240,11 @@ export default function ProgressPage() {
             </span>
           </motion.div>
 
+          {/* ── What the AI coach remembers ───────────────────────────── */}
+          <motion.div variants={item}>
+            <CoachMemoryCard />
+          </motion.div>
+
           {/* ── Row 1: Study Activity + Words Mastered ───────────────── */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
 
@@ -565,11 +570,6 @@ export default function ProgressPage() {
                 ))}
               </div>
             )}
-          </motion.div>
-
-          {/* ── What the AI coach remembers ───────────────────────────── */}
-          <motion.div variants={item}>
-            <CoachMemoryCard />
           </motion.div>
 
         </motion.div>

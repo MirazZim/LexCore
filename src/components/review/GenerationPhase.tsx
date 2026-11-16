@@ -989,8 +989,9 @@ export function GenerationPhase({
   // Reset mint guard between words so the next word can mint
   useEffect(() => { mintedRef.current = null; }, [currentItem.word.id]);
 
-  // Shrink-to-fit for the feedback: no scrolling, so if it overflows its box
-  // (long AI notes, short screens), step the zoom down until it fits.
+  // No scrolling: the feedback is laid out compactly, and if it still
+  // overflows (long notes, short screens) the zoom steps down a little —
+  // never below 0.85, so the text stays readable.
   const reviewBoxRef = useRef<HTMLDivElement>(null);
   const reviewContentRef = useRef<HTMLDivElement>(null);
   const [reviewZoom, setReviewZoom] = useState(1);
@@ -1007,7 +1008,7 @@ export function GenerationPhase({
     const box = reviewBoxRef.current;
     const content = reviewContentRef.current;
     if (!box || !content) return;
-    if (content.getBoundingClientRect().height > box.clientHeight && reviewZoom > 0.7) {
+    if (content.getBoundingClientRect().height > box.clientHeight && reviewZoom > 0.85) {
       setReviewZoom(z => Math.round((z - 0.05) * 100) / 100);
     }
   }, [reviewZoom, aiFeedback, aiError, aiLoading, generationSaved, viewportH]);
@@ -1320,7 +1321,7 @@ export function GenerationPhase({
                     ))}
                   </div>
                 ) : (
-                  <div ref={reviewContentRef} className="space-y-3" style={{ zoom: reviewZoom }}>
+                  <div ref={reviewContentRef} className="space-y-2.5" style={{ zoom: reviewZoom }}>
                     {aiFeedback && verdict && (
                       <div className="flex items-center gap-3">
                         <motion.span
@@ -1349,43 +1350,57 @@ export function GenerationPhase({
                       </div>
                     )}
 
-                    {/* Yours vs stronger */}
-                    <div className={`grid gap-2 ${aiFeedback?.better_example ? 'sm:grid-cols-2' : ''}`}>
-                      <div className="rounded-xl px-3.5 py-2.5 bg-white" style={{ border: '1.5px solid #e4e4e7' }}>
-                        <p className="text-[10px] uppercase tracking-[0.16em] font-bold text-zinc-500 mb-0.5">Yours</p>
-                        <p className="text-[15px] font-medium leading-snug text-zinc-900">
-                          {highlightTarget(generationText, word)}
-                        </p>
-                      </div>
-                      {aiFeedback?.better_example && (
-                        <motion.div
-                          initial={{ opacity: 0, y: 6 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          transition={{ delay: 0.25 }}
-                          className="rounded-xl px-3.5 py-2.5"
-                          style={{ background: '#fff6e0', border: '1.5px solid #fbdc8f' }}
-                        >
-                          <p className="flex items-center gap-1 text-[10px] uppercase tracking-[0.16em] font-bold mb-0.5" style={{ color: LAB_INK }}>
-                            <Sparkles className="h-3 w-3" strokeWidth={2.6} /> Stronger
-                          </p>
-                          <p className="text-[15px] font-medium leading-snug text-zinc-900">
-                            {highlightTarget(aiFeedback.better_example, word)}
-                          </p>
-                        </motion.div>
-                      )}
+                    {/* Your sentence — with the corrections marked right in it */}
+                    <div className="rounded-xl px-3.5 py-2.5 bg-white" style={{ border: '1.5px solid #e4e4e7' }}>
+                      <p className="text-[10px] uppercase tracking-[0.16em] font-bold text-zinc-500 mb-1">
+                        {aiFeedback?.corrected ? 'Your sentence, corrected' : 'Your sentence'}
+                      </p>
+                      <p className="text-[16px] font-medium leading-snug text-zinc-900">
+                        {aiFeedback?.corrected
+                          ? <CorrectionDiff from={generationText} to={aiFeedback.corrected} />
+                          : highlightTarget(generationText, word)}
+                      </p>
                     </div>
+
+                    {/* What's wrong + how to fix it, in one card */}
+                    {aiFeedback && (aiFeedback.mistake || aiFeedback.fix) && (
+                      <motion.div
+                        initial={{ opacity: 0, y: 6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ delay: 0.2 }}
+                        className="rounded-xl px-3.5 py-2.5 space-y-1.5"
+                        style={{ background: '#fff5f3', border: '1.5px solid #fcd0c4' }}
+                      >
+                        {aiFeedback.mistake && <FeedbackLine tone="issue">{aiFeedback.mistake}</FeedbackLine>}
+                        {aiFeedback.fix && <FeedbackLine tone="fix">{aiFeedback.fix}</FeedbackLine>}
+                      </motion.div>
+                    )}
 
                     {aiFeedback && (
                       <motion.div
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        transition={{ delay: 0.4 }}
-                        // Side by side on wider screens: shorter than a stack
-                        className="flex flex-col sm:flex-row gap-2"
+                        initial={{ opacity: 0, y: 6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ delay: 0.3 }}
+                        className="px-1"
                       >
-                        <Note tone="works">{aiFeedback.what_worked}</Note>
-                        {aiFeedback.mistake && <Note tone="issue">{aiFeedback.mistake}</Note>}
-                        {aiFeedback.fix && <Note tone="fix">{aiFeedback.fix}</Note>}
+                        <FeedbackLine tone="works">{aiFeedback.what_worked}</FeedbackLine>
+                      </motion.div>
+                    )}
+
+                    {aiFeedback?.better_example && (
+                      <motion.div
+                        initial={{ opacity: 0, y: 6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ delay: 0.4 }}
+                        className="rounded-xl px-3.5 py-2.5"
+                        style={{ background: '#fff6e0', border: '1.5px solid #fbdc8f' }}
+                      >
+                        <p className="flex items-center gap-1 text-[10px] uppercase tracking-[0.16em] font-bold mb-1" style={{ color: LAB_INK }}>
+                          <Sparkles className="h-3 w-3" strokeWidth={2.6} /> Stronger version
+                        </p>
+                        <p className="text-[15px] font-medium leading-snug text-zinc-900">
+                          {highlightTarget(aiFeedback.better_example, word)}
+                        </p>
                       </motion.div>
                     )}
 
@@ -1503,23 +1518,60 @@ function Kbd({ children, dark = false }: { children: React.ReactNode; dark?: boo
 }
 
 const NOTE_TONES = {
-  works: { label: 'Works', color: '#059669', soft: '#e9fbf5', edge: '#a7ecd6', Icon: Check },
-  issue: { label: 'Issue', color: '#dc2626', soft: '#fef0f0', edge: '#fbc8c8', Icon: X },
-  fix: { label: 'Fix', color: '#ea580c', soft: '#fff3ea', edge: '#fcd0ae', Icon: Wrench },
+  works: { label: 'Good', color: '#059669', Icon: Check },
+  issue: { label: 'Wrong', color: '#dc2626', Icon: X },
+  fix: { label: 'Fix', color: '#ea580c', Icon: Wrench },
 } as const;
 
-/** One feedback point as a tinted card with a solid icon badge. */
-function Note({ tone, children }: { tone: keyof typeof NOTE_TONES; children: React.ReactNode }) {
-  const { label, color, soft, edge, Icon } = NOTE_TONES[tone];
+/** One feedback point on one line: icon badge, bold label, then the note. */
+function FeedbackLine({ tone, children }: { tone: keyof typeof NOTE_TONES; children: React.ReactNode }) {
+  const { label, color, Icon } = NOTE_TONES[tone];
   return (
-    <div className="flex-1 min-w-0 rounded-xl px-3 py-2.5" style={{ background: soft, border: `1.5px solid ${edge}` }}>
-      <p className="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.16em] font-bold mb-1" style={{ color }}>
-        <span className="w-4 h-4 rounded-full flex items-center justify-center text-white" style={{ background: color }}>
-          <Icon className="h-2.5 w-2.5" strokeWidth={3.2} />
-        </span>
-        {label}
+    <div className="flex gap-2.5">
+      <span className="shrink-0 mt-[3px] w-5 h-5 rounded-full flex items-center justify-center text-white" style={{ background: color }}>
+        <Icon className="h-3 w-3" strokeWidth={3.2} />
+      </span>
+      <p className="min-w-0 text-[14.5px] leading-snug text-zinc-800">
+        <span className="font-bold mr-1.5" style={{ color }}>{label}:</span>
+        {children}
       </p>
-      <p className="text-[13px] leading-snug text-zinc-800">{children}</p>
     </div>
+  );
+}
+
+/** Word-level diff of the learner's sentence against its correction:
+ *  removed words struck through in red, added words in bold green. */
+function CorrectionDiff({ from, to }: { from: string; to: string }) {
+  const a = from.trim().split(/\s+/);
+  const b = to.trim().split(/\s+/);
+  // Longest common subsequence table, filled from the end
+  const lcs = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) {
+      lcs[i][j] = a[i] === b[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+    }
+  }
+  const parts: { text: string; kind: 'same' | 'del' | 'add' }[] = [];
+  let i = 0, j = 0;
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) { parts.push({ text: a[i++], kind: 'same' }); j++; }
+    else if (j < b.length && (i >= a.length || lcs[i][j + 1] >= lcs[i + 1][j])) parts.push({ text: b[j++], kind: 'add' });
+    else parts.push({ text: a[i++], kind: 'del' });
+  }
+  return (
+    <>
+      {parts.map((p, k) => (
+        <span key={k}>
+          {p.kind === 'same' && p.text}
+          {p.kind === 'del' && (
+            <span className="line-through decoration-2 text-red-600/80 bg-red-50 rounded px-0.5" style={{ textDecorationColor: '#dc2626' }}>{p.text}</span>
+          )}
+          {p.kind === 'add' && (
+            <span className="font-bold text-emerald-700 bg-emerald-50 rounded px-0.5 underline decoration-2 underline-offset-4" style={{ textDecorationColor: '#34d399' }}>{p.text}</span>
+          )}
+          {k < parts.length - 1 ? ' ' : ''}
+        </span>
+      ))}
+    </>
   );
 }

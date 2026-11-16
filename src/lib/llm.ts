@@ -151,8 +151,15 @@ export async function scoreSentence(
     mistake: string | null;
     what_worked: string;
     fix: string | null;
+    corrected?: string | null;
     better_example: string | null;
   }>(content, 'scoreSentence')
+
+  // Only keep a correction that actually changes something
+  if (typeof parsed.corrected !== 'string' || !parsed.corrected.trim()
+    || parsed.corrected.trim().replace(/\s+/g, ' ') === sentence.trim().replace(/\s+/g, ' ')) {
+    parsed.corrected = null;
+  }
 
   // Score drives the trophy wall (>= 9), so never pass through "8/10", 11 or a missing value.
   parsed.score = Math.round(clampScore(parsed.score, 1, 10, 'scoreSentence'));

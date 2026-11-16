@@ -20,6 +20,8 @@ export interface AiFeedback {
   mistake: string | null;
   what_worked: string;
   fix: string | null;
+  /** The learner's own sentence with only the mistakes fixed; null if nothing changed. */
+  corrected?: string | null;
   better_example: string | null;
 }
 

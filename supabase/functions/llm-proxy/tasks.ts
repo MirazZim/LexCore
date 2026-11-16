@@ -125,6 +125,10 @@ Respond ONLY with this JSON:
 3. "fix" = ACTION. The one specific change to make, stated as an instruction, not a re-diagnosis of the mistake. This is what the learner should DO differently next time — not what went wrong (that's "mistake"'s job).
    The learner is practicing the TARGET WORD — "fix" must teach them to use THAT WORD correctly, never suggest abandoning it. If the word doesn't fit the context they wrote, suggest a different context where it does fit — keep the word, change the sentence around it.
 
+PLAIN WORDS: the learner is not a native speaker. Write "mistake" and "fix" in short, simple English (under 20 words each), no grammar jargon beyond basic terms. Always quote the exact words from their sentence and the exact correct words, e.g. "'friends secrets' → 'friends' secrets'". Give ONE correct answer — never "either X or Y".
+
+"corrected" = the learner's OWN sentence with only the mistakes fixed. Change as few words as possible; keep their words, order and idea. Do not upgrade the style (that is "better_example"'s job). If there is no mistake, return their sentence unchanged.
+
 4. "better_example" MUST contain the target word (or a natural inflection: plural, past tense, -ing, -ly, etc.). NEVER replace the target word with a synonym. If the learner used the wrong part of speech, show the correct part of speech of the SAME WORD (e.g. "rhetoric" → "rhetorical", "decide" → "decision") — not a different word.
 
 5. ${LEARNER_NOTE_RULE}`;
@@ -176,6 +180,7 @@ Respond ONLY with this JSON:
   "mistake": "one short sentence naming the exact error, or null if there genuinely isn't one",
   "what_worked": "one short sentence naming something specific that was done right",
   "fix": "one short sentence — the specific action to take, or null",
+  "corrected": "the learner's sentence with only the mistakes fixed",
   "better_example": "a better sentence or null",
   "learner_note": "one line worth remembering about this learner, or null"
 }`;
