@@ -1,16 +1,24 @@
 import { SkipForward } from 'lucide-react';
 import { HERO_GREEN } from './twoTone';
 
-// Secondary action beside a phase's main (green) button: jump past the rest of
-// this word's phases. A white card the same height as .rv-btn-hero so the two
-// read as a pair. Used by Context Theatre and the Collocation Forge.
-export function SkipWordButton({ onClick, isLastWord }: { onClick: () => void; isLastWord: boolean }) {
-  const label = isLastWord ? 'Finish' : 'Next word';
+// Secondary action beside a phase's main (green) button: skip writing. Goes to
+// the synonym drill when the word has synonyms, otherwise past the rest of this
+// word. A white card the same height as .rv-btn-hero so the two read as a pair.
+export function SkipWordButton({ onClick, isLastWord, toSynonyms = false }: {
+  onClick: () => void;
+  isLastWord: boolean;
+  toSynonyms?: boolean;
+}) {
+  const label = toSynonyms ? 'Synonyms' : isLastWord ? 'Finish' : 'Next word';
+  const hint = toSynonyms ? 'skip writing' : isLastWord ? 'end the session' : 'skip the rest';
+  const title = toSynonyms
+    ? 'Skip writing and go to the synonym drill'
+    : isLastWord ? 'Skip the remaining steps and finish the session' : 'Skip the remaining steps for this word';
   return (
     <button
       type="button"
       onClick={onClick}
-      title={isLastWord ? 'Skip the remaining steps and finish the session' : 'Skip the remaining steps for this word'}
+      title={title}
       aria-label={label}
       className="group shrink-0 h-12 pl-1.5 pr-1.5 sm:pr-4 rounded-2xl flex items-center gap-2.5 bg-white text-left transition-all duration-200 outline-none hover:-translate-y-px active:translate-y-0 active:scale-[0.985] focus-visible:ring-2 focus-visible:ring-emerald-600/40"
       style={{
@@ -25,7 +33,7 @@ export function SkipWordButton({ onClick, isLastWord }: { onClick: () => void; i
       </span>
       <span className="hidden sm:flex flex-col leading-none">
         <span className="text-[13px] font-bold text-zinc-800" style={{ fontFamily: "'Space Grotesk', sans-serif" }}>{label}</span>
-        <span className="text-[10px] font-medium text-zinc-500 mt-1">{isLastWord ? 'end the session' : 'skip the rest'}</span>
+        <span className="text-[10px] font-medium text-zinc-500 mt-1">{hint}</span>
       </span>
     </button>
   );

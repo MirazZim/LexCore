@@ -296,6 +296,47 @@ Respond ONLY with this JSON:
     },
   },
 
+  // --- Near-miss decoys for the review Synonym Drill ---
+  synonym_imposters: {
+    params: {
+      word: WORD,
+      definition: DEFINITION,
+      synonyms: { kind: 'list', maxItems: 12, maxLength: 60 },
+      count: { kind: 'enum', values: ['2', '3'] },
+    },
+    temperature: 0.9,
+    thinking: 'minimal',
+    context: [],
+    wordParam: 'word',
+    system: () => `You write decoys for a vocabulary drill. The learner sees a word plus a grid of tiles and must tap only the true synonyms. Your decoys must be tempting — close enough that only someone who really knows the word avoids them — yet clearly NOT synonyms. ${JSON_ONLY}`,
+    user: (p, seed) => {
+      const word = str(p, 'word');
+      const count = str(p, 'count');
+      return `Word: ${word}
+Definition: ${str(p, 'definition')}
+True synonyms (never use these, or anything that means the same): ${list(p, 'synonyms').join(', ')}
+Variation seed (for uniqueness): ${seed}
+
+Write exactly ${count} decoys, each a single common English word, each from a DIFFERENT kind:
+- "opposite": an antonym or contrasting word (e.g. meticulous → careless)
+- "lookalike": a real word that looks or sounds similar but means something else (e.g. meticulous → meretricious)
+- "related": a word from the same topic or often found near it, but with a different meaning (e.g. meticulous → anxious)
+
+Rules:
+- Every decoy must be a real, reasonably common word — no made-up or archaic words.
+- A decoy must never be a valid synonym of "${word}" in any common sense.
+- Match the part of speech of "${word}" where possible.
+- "why": one short plain-English line (≤ 14 words) saying why it is NOT a synonym. The decoy is already shown as a heading, so don't start by repeating it — start with what it means (e.g. "Means to identify someone; only sounds like reckon.").
+
+Respond ONLY with this JSON:
+{
+  "imposters": [
+    { "word": "...", "kind": "opposite", "why": "..." }
+  ]
+}`;
+    },
+  },
+
   // --- POS + CEFR learning intelligence ---
   pos_tips: {
     params: {

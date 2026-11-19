@@ -19,7 +19,7 @@ import { SummaryPhase } from '@/components/review/SummaryPhase';
 import { SynonymsPhase } from '@/components/review/SynonymsPhase';
 import { MemoryTrickPhase } from '@/components/review/MemoryTrickPhase';
 import type { ReviewPhase, ReviewResult, AiFeedback, WordContext, WordCollocation, ClozeDialogue, DueWordItem } from '@/components/review/types';
-import { scoreSentence, generateClozeSentence } from '@/lib/llm';
+import { scoreSentence, generateClozeSentence, generateSynonymImposters, type SynonymImposter } from '@/lib/llm';
 import { RV_STYLES } from '@/lib/rv-styles';
 import { getTopicOfDay } from '@/lib/topic-of-day';
 import { getRoastMode, setRoastMode } from '@/lib/local-prefs';
@@ -73,6 +73,8 @@ export default function ReviewPage() {
   const [clozeLoading, setClozeLoading] = useState(false);
   const [collocations, setCollocations] = useState<WordCollocation[]>([]);
   const [synonyms, setSynonyms] = useState<string[]>([]);
+  // undefined = still being written, null = AI unavailable (drill uses random words)
+  const [imposters, setImposters] = useState<SynonymImposter[] | null | undefined>(undefined);
   const [sessionWords, setSessionWords] = useState<typeof dueWordsData>([]);
   const [sessionReady, setSessionReady] = useState(false);
   const [showScienceModal, setShowScienceModal] = useState(false);
@@ -180,6 +182,19 @@ export default function ReviewPage() {
     return dialogue;
   };
 
+  // Near-miss decoys for the Synonym Drill, asked for as soon as the word comes
+  // up so they're ready by the last phase. Null means use random library words.
+  const imposterCache = useRef(new Map<string, Promise<SynonymImposter[] | null>>());
+  const fetchImposters = (item: DueWordItem, syns: string[]) => {
+    let decoys = imposterCache.current.get(item.word.id);
+    if (!decoys) {
+      decoys = generateSynonymImposters(item.word.word, item.word.definition, syns, syns.length >= 4 ? 3 : 2)
+        .catch(() => null);
+      imposterCache.current.set(item.word.id, decoys);
+    }
+    return decoys;
+  };
+
   const prefetchWord = (item: DueWordItem) => {
     fetchWordData(item.word.id)
       .then(data => { if (data.contexts.length > 0) fetchCloze(item, data.contexts); })
@@ -201,6 +216,12 @@ export default function ReviewPage() {
     setContexts(loadedContexts);
     setCollocations(collocations);
     setSynonyms(synonyms);
+    setImposters(undefined);
+    if (synonyms.length > 0) {
+      fetchImposters(item, synonyms).then(decoys => {
+        if (activeWordId.current === wordId) setImposters(decoys);
+      });
+    }
 
     // Ask for the dialogue as soon as the word comes up (if it wasn't already
     // prefetched), so the AI has the whole Battle phase to answer.
@@ -649,9 +670,13 @@ export default function ReviewPage() {
     }
   };
 
-  // From the Collocation Forge: skip the rest of this word's phases (generation,
-  // synonyms) and go straight to the next word. The rating was already saved in Battle.
-  const handleSkipWord = () => handleSynonymsNext();
+  // From the Collocation Forge (Tab or the skip buttons): skip writing but still
+  // practise synonyms; with none saved, go straight to the next word. The rating
+  // was already saved in Battle.
+  const handleSkipToSynonyms = () => {
+    if (synonyms.length > 0) setPhase('synonyms');
+    else handleSynonymsNext();
+  };
 
   // Wrong answer: reset for another attempt on the SAME word — does NOT advance the phase.
   const handleClozeRetry = () => {
@@ -821,7 +846,8 @@ export default function ReviewPage() {
               collocations={collocations}
               mode={forgeMode}
               onNext={handleCollocationNext}
-              onSkipWord={handleSkipWord}
+              onSkipWord={handleSkipToSynonyms}
+              hasSynonyms={synonyms.length > 0}
               isLastWord={currentIndex + 1 >= totalWords}
             />
           )}
@@ -908,6 +934,7 @@ export default function ReviewPage() {
               currentIndex={currentIndex}
               totalWords={totalWords}
               synonyms={synonyms}
+              imposters={imposters}
               allWords={allWords}
               onNext={handleSynonymsNext}
             />

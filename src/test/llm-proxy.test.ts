@@ -9,6 +9,7 @@ const sampleParams: Record<string, Record<string, unknown>> = {
   example_sentence: { word: "errand", definition: "a short trip", style: "casual" },
   collocations: { word: "errand", definition: "a short trip", style: "daily", exclude: [] },
   synonyms: { word: "errand", definition: "a short trip", style: "formal" },
+  synonym_imposters: { word: "errand", definition: "a short trip", synonyms: ["task", "chore"], count: "2" },
   pos_tips: { pos: null, cefr: "B2" },
   cloze_dialogue: { word: "errand", definition: "a short trip" },
   memory_trick: { word: "errand", definition: "a short trip" },

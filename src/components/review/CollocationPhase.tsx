@@ -275,8 +275,10 @@ interface CollocationPhaseProps {
   /** 'repair' = mature word: replay only the phrases missed last time. */
   mode?: ForgeMode;
   onNext: () => void;
-  /** Skip the remaining phases for this word and move on to the next one. */
+  /** Skip writing: go to the synonym drill, or the next word if there are no synonyms. */
   onSkipWord: () => void;
+  /** Whether skipping lands on the synonym drill (changes the button labels). */
+  hasSynonyms: boolean;
   isLastWord: boolean;
 }
 
@@ -285,7 +287,7 @@ type CardResult = 'clean' | 'retry';
 const CARD_STYLE = { height: 'min(calc(100dvh - 13rem), 640px)' };
 
 export function CollocationPhase({
-  currentItem, currentIndex, collocations: allCollocations, mode = 'full', onNext, onSkipWord, isLastWord,
+  currentItem, currentIndex, collocations: allCollocations, mode = 'full', onNext, onSkipWord, hasSynonyms, isLastWord,
 }: CollocationPhaseProps) {
   const targetWord = currentItem.word.word;
   const wordId = currentItem.word.id;
@@ -375,8 +377,8 @@ export function CollocationPhase({
     else setCardIndex(i => i + 1);
   };
 
-  // Keyboard: 1–4 to pick, Enter skips straight to writing, Tab skips to the
-  // next word. Ignores key-repeat
+  // Keyboard: 1–4 to pick, Enter skips straight to writing, Tab jumps to the
+  // synonym drill. Ignores key-repeat
   // so a held Enter can't carry over from the previous phase.
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -388,7 +390,7 @@ export function CollocationPhase({
         return;
       }
       if (e.key === 'Tab' && !e.shiftKey) {
-        // Tab skips the rest of this word instead of moving focus
+        // Tab jumps to the synonym drill instead of moving focus
         e.preventDefault();
         onSkipWord();
         return;
@@ -436,7 +438,7 @@ export function CollocationPhase({
           <p className="text-zinc-500 text-sm">No collocations saved for this word yet.</p>
           <ActionDock>
             <PrimaryAction onClick={onNext} icon={PenLine} label="Continue" hint="Write a sentence with it" />
-            <SkipWordButton onClick={onSkipWord} isLastWord={isLastWord} />
+            <SkipWordButton onClick={onSkipWord} isLastWord={isLastWord} toSynonyms={hasSynonyms} />
           </ActionDock>
         </div>
       </motion.div>
@@ -589,7 +591,7 @@ export function CollocationPhase({
               <div className="mt-4 shrink-0">
                 <ActionDock>
                   <PrimaryAction onClick={onNext} icon={PenLine} label="Let's Write" hint={`Use “${targetWord}” in your own sentence`} />
-                  <SkipWordButton onClick={onSkipWord} isLastWord={isLastWord} />
+                  <SkipWordButton onClick={onSkipWord} isLastWord={isLastWord} toSynonyms={hasSynonyms} />
                 </ActionDock>
               </div>
             </motion.div>
@@ -753,7 +755,7 @@ export function CollocationPhase({
                         >
                           <QuietAction onClick={onNext} icon={PenLine}>Skip to writing ↵</QuietAction>
                           <QuietAction onClick={onSkipWord} icon={SkipForward}>
-                            {isLastWord ? 'Finish session' : 'Next word'} ⇥
+                            {hasSynonyms ? 'Synonyms' : isLastWord ? 'Finish session' : 'Next word'} ⇥
                           </QuietAction>
                         </motion.div>
                       )}

@@ -214,6 +214,31 @@ export async function generateSynonyms(word: string, definition: string, style: 
   return requireStringList(parsed.synonyms, 'generateSynonyms')
 }
 
+// --- Near-miss decoys for the review Synonym Drill ---
+export type ImposterKind = 'opposite' | 'lookalike' | 'related'
+export interface SynonymImposter { word: string; why: string; kind?: ImposterKind }
+const IMPOSTER_KINDS: readonly string[] = ['opposite', 'lookalike', 'related']
+
+export async function generateSynonymImposters(
+  word: string, definition: string, synonyms: string[], count: 2 | 3,
+): Promise<SynonymImposter[]> {
+  const content = await callTask('synonym_imposters', { word, definition, synonyms, count: String(count) })
+  const parsed = parseLLMJson<{ imposters?: unknown }>(content, 'generateSynonymImposters')
+  const taken = new Set([word, ...synonyms].map(s => s.trim().toLowerCase()))
+  const out: SynonymImposter[] = []
+  for (const item of Array.isArray(parsed.imposters) ? parsed.imposters : []) {
+    const w = typeof item?.word === 'string' ? item.word.trim() : ''
+    const why = typeof item?.why === 'string' ? item.why.trim() : ''
+    const kind = IMPOSTER_KINDS.includes(item?.kind) ? item.kind as ImposterKind : undefined
+    // Never let a decoy duplicate the word, a real synonym, or another decoy
+    if (!w || taken.has(w.toLowerCase())) continue
+    taken.add(w.toLowerCase())
+    out.push({ word: w, why, kind })
+  }
+  if (out.length === 0) throw new Error('generateSynonymImposters: model returned no usable items')
+  return out.slice(0, count)
+}
+
 // --- POS + CEFR learning intelligence ---
 export async function generatePOSTips(pos: string | null, cefr: string): Promise<{
   headline: string;
