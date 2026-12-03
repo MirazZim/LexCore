@@ -609,9 +609,9 @@ export async function explainHabits(habits: string[]): Promise<HabitLesson[]> {
 // --- Where can I use this word? (beside the memory hook in review) ---
 const USE_REGISTERS: readonly string[] = ['formal', 'neutral', 'casual']
 
-export async function generateUseCases(word: string, definition: string, exclude: string[] = []): Promise<WordUseCases> {
-  const content = await callTask('use_cases', { word, definition, exclude: exclude.slice(0, 12) })
-  const raw = parseLLMJson<{ vibe?: unknown; formality?: unknown; uses?: unknown; avoid?: unknown }>(content, 'generateUseCases')
+export async function generateUseCases(word: string, definition: string, exclude: string[] = [], hook = ''): Promise<WordUseCases> {
+  const content = await callTask('use_cases', { word, definition, exclude: exclude.slice(0, 12), hook: hook.slice(0, 400) })
+  const raw = parseLLMJson<{ vibe?: unknown; formality?: unknown; movie?: unknown; gesture?: unknown; gesture_emoji?: unknown; uses?: unknown; avoid?: unknown }>(content, 'generateUseCases')
   const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
   const uses = (Array.isArray(raw.uses) ? raw.uses : [])
     .map((u: Record<string, unknown>) => ({
@@ -627,9 +627,14 @@ export async function generateUseCases(word: string, definition: string, exclude
     .map((a: Record<string, unknown>) => ({ scene: text(a?.scene), instead: text(a?.instead), why: text(a?.why) }))
     .filter(a => a.scene && a.instead)
     .slice(0, 2)
-  const vibe = toStringList(raw.vibe).map(v => v.trim()).slice(0, 3)
   const f = Number(raw.formality)
   const formality = Number.isFinite(f) ? Math.min(5, Math.max(1, Math.round(f))) : 3
+  const movie = (Array.isArray(raw.movie) ? raw.movie : [])
+    .map((m: Record<string, unknown>) => ({ emoji: text(m?.emoji), text: text(m?.text) }))
+    .filter(m => m.emoji && m.text)
+    .slice(0, 3)
+  const gesture = text(raw.gesture)
+  const gestureEmoji = text(raw.gesture_emoji)
   if (uses.length === 0) throw new Error('generateUseCases: model returned no usable scenes')
-  return { v: 2, vibe, formality, uses, avoid }
+  return { v: 5, formality, movie, gesture, ...(gestureEmoji ? { gestureEmoji } : {}), uses, avoid }
 }

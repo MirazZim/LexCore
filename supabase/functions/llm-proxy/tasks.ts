@@ -481,26 +481,31 @@ Respond ONLY with this JSON:
       word: WORD,
       definition: DEFINITION,
       exclude: { kind: 'list', maxItems: 12, maxLength: 120, optional: true },
+      hook: { kind: 'string', max: 400, optional: true },
     },
     temperature: 0.8,
     thinking: 'minimal',
     context: [],
     wordParam: 'word',
-    system: () => `You help English learners remember WHERE a word fits, using memory science. The learner sees your answer as a small visual card, glanced at for a few seconds, so every field must be short, vivid and concrete.
+    system: () => `You help English learners remember WHERE a word fits, using memory science. The learner sees your answer as a visual card for ONE GLANCE — mostly emojis, very few words. Every text field has a hard word limit; shorter is always better. Never pad.
 
 FIELDS:
-- "vibe": exactly 3 single words the word FEELS like — senses, images or emotions (opulent → gold, velvet, chandeliers; ambivalent → torn, stuck, unsure). Concrete beats abstract. These build a sensory memory.
 - "formality": 1–5, how formal the word itself is (1 = slang/chat, 3 = fine anywhere, 5 = essays and reports only).
+- "movie": exactly 3 frames of a tiny silent comic that makes the meaning impossible to forget. Exaggerated, a little absurd or emotional — strange pictures stick best. If a memory hook is given, the movie must ACT OUT THAT HOOK (same image, same idea) so both build one memory instead of competing.
+  - "emoji": 1–2 emojis that draw the frame — the emojis tell the story; the caption only labels it.
+  - "text": 1–3 easy words (e.g. "Gears everywhere", "Checks each one", "Zero mistakes"). Frame 3 is the payoff and lands on the meaning.
+- "gesture": 2–5 words — one small body action that mimics the meaning, done sitting at a desk, as an instruction starting with a verb (stringent → "Squeeze your fist tight"; meticulous → "Tap each fingertip slowly"). Never use the word itself.
+- "gesture_emoji": one hand or body emoji that shows THAT exact action (squeeze a fist → ✊, open palm up → 🫴, shrug → 🤷, push away → 🫸).
 - "uses": exactly 4 scenes from DIFFERENT areas of life (work, travel, home, online, study, shopping, news…). Put the most common, most useful scene FIRST.
   - "emoji": one emoji that pictures the scene.
-  - "scene": 2–4 words naming a concrete place or moment (e.g. "Hotel review", "Wedding photos", "Job interview"). No grammar labels.
+  - "scene": 1–3 words naming a concrete place or moment (e.g. "Hotel review", "Wedding", "Job interview"). No grammar labels.
   - "register": "formal" (essays, reports, work emails), "neutral" (fine almost anywhere), or "casual" (friends, texts).
-  - "phrase": a 2–4 word chunk native speakers really say, containing the word or a natural form of it (e.g. "an opulent lobby"). This is what the learner will remember, so make it the most natural pairing for that scene.
-  - "example": one short sentence (≤ 14 words) the learner could say THEMSELVES in that scene — first person ("I", "we", "my"), containing the phrase.
-- "avoid": exactly 2 tempting-but-wrong scenes where a learner might misuse the word.
-  - "scene": 2–4 words (e.g. "A cozy cottage").
-  - "instead": the everyday word to use there instead (1–2 words).
-  - "why": ≤ 8 words saying why the word sounds wrong there.
+  - "phrase": a 2–3 word chunk native speakers really say, containing the word or a natural form of it (e.g. "opulent lobby"). This is what the learner will remember, so make it the most natural pairing for that scene.
+  - "example": one short sentence (≤ 12 words) the learner could say THEMSELVES in that scene — first person ("I", "we", "my"), containing the phrase.
+- "avoid": exactly 2 traps — situations where a learner is TEMPTED to use the word because the meaning is close, but a native speaker would pick another word.
+  - "scene": 1–3 words naming that exact situation as the learner would face it, no leading "A"/"The" (opulent → "Cozy cottage"; stringent → "Strict parent"). The scene must fit "instead" perfectly — never name the opposite situation (stringent → "A warm parent" is WRONG: nobody would call a warm parent strict).
+  - "instead": the everyday word a native speaker would use in that scene (1–2 words).
+  - "why": ≤ 7 plain words saying why the word sounds wrong there (e.g. "For rules, not people").
 
 RULES:
 - The learner is not a native speaker. Use very easy English everywhere.
@@ -510,13 +515,18 @@ ${JSON_ONLY}`,
       const exclude = list(p, 'exclude');
       return `Word: ${str(p, 'word')}
 Definition: ${str(p, 'definition')}
-Variation seed (for uniqueness): ${seed}
+${str(p, 'hook') ? `Memory hook the learner already has: ${str(p, 'hook')}
+` : ''}Variation seed (for uniqueness): ${seed}
 ${exclude.length > 0 ? `Do NOT reuse these scenes — find different ones: ${exclude.map(s => `"${s}"`).join(', ')}` : ''}
 
 Respond ONLY with this JSON:
 {
-  "vibe": ["...", "...", "..."],
   "formality": 1-5,
+  "movie": [
+    { "emoji": "...", "text": "..." }
+  ],
+  "gesture": "...",
+  "gesture_emoji": "...",
   "uses": [
     { "emoji": "...", "scene": "...", "register": "formal | neutral | casual", "phrase": "...", "example": "..." }
   ],

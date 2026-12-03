@@ -20,11 +20,17 @@ export type UseRegister = 'formal' | 'neutral' | 'casual';
 
 export interface WordUseCases {
   /** Shape version; older saved shapes are regenerated. */
-  v: 2;
-  /** Three sense/feeling words the word evokes. */
-  vibe: string[];
+  v: 5;
+  /** Three sense/feeling words (older ideas only; no longer shown). */
+  vibe?: string[];
   /** 1 (chat) – 5 (essays only). */
   formality: number;
+  /** A 3-frame mini comic acting out the memory hook. */
+  movie: { emoji: string; text: string }[];
+  /** A small body action that mimics the meaning (enactment). */
+  gesture: string;
+  /** Emoji showing the gesture; missing on ideas saved before it existed. */
+  gestureEmoji?: string;
   /** First is the most common scene. */
   uses: { emoji: string; scene: string; register: UseRegister; phrase: string; example: string }[];
   avoid: { scene: string; instead: string; why: string }[];

@@ -18,6 +18,7 @@ import { GenerationPhase } from '@/components/review/GenerationPhase';
 import { SummaryPhase } from '@/components/review/SummaryPhase';
 import { SynonymsPhase } from '@/components/review/SynonymsPhase';
 import { MemoryTrickPhase } from '@/components/review/MemoryTrickPhase';
+import { prefetchUseCases } from '@/hooks/useUseCases';
 import type { ReviewPhase, ReviewResult, AiFeedback, WordContext, WordCollocation, ClozeDialogue, DueWordItem } from '@/components/review/types';
 import { scoreSentence, generateClozeSentence, generateSynonymImposters, type SynonymImposter } from '@/lib/llm';
 import { RV_STYLES } from '@/lib/rv-styles';
@@ -196,6 +197,7 @@ export default function ReviewPage() {
   };
 
   const prefetchWord = (item: DueWordItem) => {
+    if (item.word.emotion_anchor) prefetchUseCases(item.word);
     fetchWordData(item.word.id)
       .then(data => { if (data.contexts.length > 0) fetchCloze(item, data.contexts); })
       .catch(() => { /* loaded again when the word comes up */ });
@@ -239,6 +241,9 @@ export default function ReviewPage() {
 
   useEffect(() => {
     if (!currentItem) return;
+    // "Where to use it" sits on the memory hook page right after Battle —
+    // start it now so it's ready by the time the learner answers.
+    if (currentItem.word.emotion_anchor) prefetchUseCases(currentItem.word);
     loadWordData(currentItem);
     const next = sessionWords[currentIndex + 1];
     if (next) prefetchWord(next);
@@ -818,6 +823,7 @@ export default function ReviewPage() {
 
           {phase === 'memory_trick' && currentItem && (
             <MemoryTrickPhase
+              key={currentItem.word.id}
               currentItem={currentItem}
               currentIndex={currentIndex}
               onNext={handleMemoryTrickNext}

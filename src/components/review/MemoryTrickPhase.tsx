@@ -1,9 +1,11 @@
 import { useEffect } from 'react';
-import { motion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 import { Volume2, ArrowDown, ArrowRight } from 'lucide-react';
 import type { DueWordItem } from './types';
 import { HERO, HERO_BUTTON, HERO_MUTED, SURFACE, ink } from './twoTone';
-import { UseCasesPanel } from './UseCasesPanel';
+import { FormalityGauge, UseItSection } from './UseCasesPanel';
+import { useUseCases } from '@/hooks/useUseCases';
+import { MindMovie, MindMovieSkeleton, DoIt } from './HookBoosters';
 
 interface Props {
   currentItem: DueWordItem;
@@ -15,7 +17,6 @@ const AMBER = '#fbbf24';
 // The hook is drawn on the light surface, so it uses the deeper amber.
 const AMBER_INK = ink(AMBER);
 const FONT_DISPLAY = "'Space Grotesk', sans-serif";
-const CARD_STYLE = { height: 'min(calc(100dvh - 13rem), 640px)' };
 
 // ── Parse the trick into a technique-specific shape ───────────────
 // The trick line comes from the LLM in one of 7 formats (see llm.ts prompt).
@@ -98,15 +99,6 @@ function parseHook(line: string, word: string): Hook {
   // micro_story and anything else
   return { kind: 'scene', text };
 }
-
-const HOOK_LABEL: Record<Hook['kind'], string> = {
-  split: '',
-  formula: '⚡ Formula',
-  contrast: '↔️ Contrast',
-  sound: '🔊 Sound-Alike',
-  analogy: '🔗 Analogy',
-  scene: '🎬 Micro Story',
-};
 
 // ── Visuals per technique ─────────────────────────────────────────
 const pop = (i: number) => ({
@@ -280,8 +272,9 @@ export function MemoryTrickPhase({ currentItem, onNext }: Props) {
   const breakdown = newlineIdx !== -1 ? raw.slice(0, newlineIdx).trim() : raw.trim();
   const example = (newlineIdx !== -1 ? raw.slice(newlineIdx + 1).trim() : '').replace(/^👉\s*/, '');
 
+  const uses = useUseCases(currentItem.word);
+  const reduceMotion = useReducedMotion();
   const hook = parseHook(breakdown, word);
-  const label = hook.kind === 'split' ? hook.label : HOOK_LABEL[hook.kind];
 
   useEffect(() => {
     // Fresh keydown only — auto-repeat from a held Enter must not skip ahead.
@@ -308,86 +301,134 @@ export function MemoryTrickPhase({ currentItem, onNext }: Props) {
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -22 }}
       transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
-      className="mt-4 grid gap-4 lg:grid-cols-2 lg:items-start"
+      className="mt-4"
     >
-      <div className="rounded-[2rem] overflow-hidden flex flex-col relative" style={{ ...SURFACE, ...CARD_STYLE }}>
-        {/* ── Hero: badge, word, definition on the green ───────────── */}
-        <div className="relative shrink-0 pb-5" style={{ background: HERO.background }}>
-          <div className="px-6 pt-5 flex items-center justify-between gap-2">
-            <span
-              className="text-[9px] uppercase tracking-[0.25em] font-bold px-2.5 py-1 rounded-full whitespace-nowrap"
-              style={{ background: 'rgba(251,191,36,0.14)', color: AMBER }}
-            >
-              🪝 Memory Hook
-            </span>
-            <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-white/10" style={{ color: HERO_MUTED }}>
-              {label}
-            </span>
-          </div>
-
-          <div className="px-6 pt-5 text-center">
-            <div className="inline-flex items-center gap-2.5">
-              <motion.h2
-                initial={{ opacity: 0, scale: 0.85, filter: 'blur(8px)' }}
-                animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
-                transition={{ type: 'spring', stiffness: 180, damping: 18 }}
-                className="font-bold leading-none text-white"
-                style={{ fontSize: 'clamp(2rem, 6vw, 2.75rem)', fontFamily: FONT_DISPLAY }}
-              >
-                {word}
-              </motion.h2>
-              <button
-                onClick={speak}
-                aria-label={`Pronounce ${word}`}
-                className="w-8 h-8 rounded-full flex items-center justify-center bg-white/10 hover:bg-white/20 text-white transition-colors"
-              >
-                <Volume2 className="h-4 w-4" />
-              </button>
+      {/* One card, read as a flow: the word (top) → remember it (left) →
+          use it, and where not to (right). Pictures first, words last. */}
+      <div className="rounded-[2rem] overflow-hidden flex flex-col relative lg:h-[min(calc(100dvh-13rem),640px)]" style={SURFACE}>
+        {/* ── Hero: word, meaning, and how formal it is ────────────── */}
+        <div className="relative shrink-0 px-6 py-5" style={{ background: HERO.background }}>
+          <div className="flex flex-col lg:flex-row lg:items-center gap-4 lg:gap-8">
+            <div className="flex-1 min-w-0 text-center lg:text-left">
+              <div className="inline-flex items-center gap-2.5">
+                <motion.h2
+                  initial={{ opacity: 0, scale: 0.85, filter: 'blur(8px)' }}
+                  animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
+                  transition={{ type: 'spring', stiffness: 180, damping: 18 }}
+                  className="font-bold leading-none text-white"
+                  style={{ fontSize: 'clamp(2rem, 6vw, 2.75rem)', fontFamily: FONT_DISPLAY }}
+                >
+                  {word}
+                </motion.h2>
+                <button
+                  onClick={speak}
+                  aria-label={`Pronounce ${word}`}
+                  className="w-8 h-8 rounded-full flex items-center justify-center bg-white/10 hover:bg-white/20 text-white transition-colors"
+                >
+                  <Volume2 className="h-4 w-4" />
+                </button>
+              </div>
+              <p className="text-[13px] mt-2.5 leading-snug max-w-sm mx-auto lg:mx-0" style={{ color: HERO_MUTED }}>
+                {currentItem.word.definition}
+              </p>
             </div>
-            <p className="text-[13px] mt-2.5 leading-snug max-w-sm mx-auto" style={{ color: HERO_MUTED }}>{currentItem.word.definition}</p>
+            <FormalityGauge
+              value={uses.data?.formality ?? null}
+              loading={uses.loading}
+              className="shrink-0 self-center lg:self-auto lg:mr-2"
+            />
           </div>
         </div>
 
-        {/* ── The hook, drawn ──────────────────────────────────────── */}
-        <div className="relative flex-1 min-h-0 px-6 py-4 flex items-center justify-center overflow-hidden">
-          <HookVisual hook={hook} word={word} />
-        </div>
+        {/* ── Body: hook it | use it ───────────────────────────────── */}
+        <div className="relative flex-1 min-h-0 grid lg:grid-cols-2 lg:grid-rows-[minmax(0,1fr)_auto]">
+          {/* Hook it */}
+          <div className="min-h-0 flex flex-col px-6 pt-4 lg:col-start-1 lg:row-start-1">
+            <div className="shrink-0 h-7 flex items-center">
+              <span className="text-[13px] font-semibold text-zinc-800" style={{ fontFamily: FONT_DISPLAY }}>🧠 Hook it</span>
+            </div>
+            {/* The mind movie IS the hook here; the drawn trick and its example
+                only show if the movie couldn't be made, so the side is never empty. */}
+            <div className="flex-1 min-h-0 py-4 flex flex-col justify-center gap-3">
+              {uses.data && uses.data.movie.length > 0 ? (
+                <>
+                  <MindMovie frames={uses.data.movie} />
+                  {uses.data.gesture && <DoIt gesture={uses.data.gesture} emoji={uses.data.gestureEmoji} />}
+                </>
+              ) : !uses.data && uses.loading ? (
+                <MindMovieSkeleton />
+              ) : (
+                <>
+                  <div className="min-h-[10rem] lg:min-h-0 flex items-center justify-center overflow-hidden">
+                    <HookVisual hook={hook} word={word} />
+                  </div>
+                  {example && (
+                    <motion.div
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      transition={{ delay: 1.2 }}
+                      className="shrink-0 rounded-2xl px-4 py-3 text-[13px] leading-relaxed text-zinc-600 bg-white"
+                      style={{ border: '1px solid rgba(15,23,20,0.08)', boxShadow: '0 1px 2px rgba(15,23,20,0.05)' }}
+                    >
+                      <span className="text-[9px] uppercase tracking-[0.2em] font-bold text-zinc-400 block mb-1">In the wild</span>
+                      {highlight(example, word)}
+                    </motion.div>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
 
-        {/* ── Example in use ───────────────────────────────────────── */}
-        {example && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 1.2 }}
-            className="relative shrink-0 mx-6 mb-4 rounded-2xl px-4 py-3 text-[13px] leading-relaxed text-zinc-600 bg-white"
-            style={{ border: '1px solid rgba(15,23,20,0.08)', boxShadow: '0 1px 2px rgba(15,23,20,0.05)' }}
-          >
-            <span className="text-[9px] uppercase tracking-[0.2em] font-bold text-zinc-400 block mb-1">In the wild</span>
-            {highlight(example, word)}
-          </motion.div>
-        )}
+          {/* Use it — on phones it sits between the hook and the button */}
+          <div
+            className="min-h-0 flex flex-col px-6 pt-5 lg:pt-4 pb-2 lg:pb-6 lg:col-start-2 lg:row-start-1 lg:row-span-2">
+            <UseItSection
+              word={word}
+              data={uses.data}
+              loading={uses.loading}
+              error={uses.error}
+              onLoad={uses.load}
+            />
+          </div>
 
-        {/* ── Continue ─────────────────────────────────────────────── */}
-        <div className="relative shrink-0 px-6 pb-6">
-          <motion.button
-            onClick={onNext}
-            whileHover={{ filter: 'brightness(1.25)' }}
-            whileTap={{ scale: 0.985 }}
-            className="w-full flex items-center justify-center gap-2 py-3.5 rounded-2xl text-sm font-semibold"
-            style={HERO_BUTTON}
-          >
-            Got it <ArrowRight className="h-4 w-4" />
-            <kbd
-              className="hidden sm:inline-flex items-center justify-center h-5 px-1 rounded-md text-[10px] bg-white/15"
+          {/* Got it */}
+          <div className="shrink-0 px-6 pt-4 pb-6 lg:col-start-1 lg:row-start-2">
+            <motion.button
+              onClick={onNext}
+              whileHover={{ filter: 'brightness(1.25)' }}
+              whileTap={{ scale: 0.985 }}
+              className="w-full flex items-center justify-center gap-2 py-3.5 rounded-2xl text-sm font-semibold"
+              style={HERO_BUTTON}
             >
-              ↵
-            </kbd>
-          </motion.button>
+              Got it <ArrowRight className="h-4 w-4" />
+              <kbd className="hidden sm:inline-flex items-center justify-center h-5 px-1 rounded-md text-[10px] bg-white/15">↵</kbd>
+            </motion.button>
+          </div>
+
+          {/* The seam: a thin line with a glowing signal that drifts from top
+              to bottom now and then, like a nerve carrying the hook over to its
+              uses. Still for people who ask for less motion. */}
+          <div
+            className="hidden lg:block absolute left-1/2 top-5 bottom-6 w-px pointer-events-none"
+            style={{ background: 'linear-gradient(to bottom, transparent, rgba(15,23,20,0.1) 12%, rgba(15,23,20,0.1) 88%, transparent)' }}
+            aria-hidden
+          >
+            {!reduceMotion && (
+              <motion.span
+                className="absolute w-[3px] h-14 rounded-full"
+                style={{
+                  left: -1,
+                  background: 'linear-gradient(to bottom, transparent, #fbbf24 45%, #34d399 75%, transparent)',
+                  boxShadow: '0 0 10px 1px rgba(251,191,36,0.45)',
+                }}
+                initial={{ top: '-8%', opacity: 0 }}
+                animate={{ top: ['-8%', '96%'], opacity: [0, 1, 1, 0] }}
+                transition={{ duration: 2.6, ease: 'easeInOut', repeat: Infinity, repeatDelay: 3, delay: 1.2 }}
+              />
+            )}
+          </div>
         </div>
       </div>
-
-      {/* ── Where to use it (beside the hook on wide screens, below on phones) ── */}
-      <UseCasesPanel key={currentItem.word.id} word={currentItem.word} className="lg:h-[min(calc(100dvh-13rem),640px)]" />
     </motion.div>
   );
 }
