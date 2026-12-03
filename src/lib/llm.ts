@@ -611,20 +611,25 @@ const USE_REGISTERS: readonly string[] = ['formal', 'neutral', 'casual']
 
 export async function generateUseCases(word: string, definition: string, exclude: string[] = []): Promise<WordUseCases> {
   const content = await callTask('use_cases', { word, definition, exclude: exclude.slice(0, 12) })
-  const raw = parseLLMJson<{ uses?: unknown; avoid?: unknown }>(content, 'generateUseCases')
+  const raw = parseLLMJson<{ vibe?: unknown; formality?: unknown; uses?: unknown; avoid?: unknown }>(content, 'generateUseCases')
   const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
   const uses = (Array.isArray(raw.uses) ? raw.uses : [])
     .map((u: Record<string, unknown>) => ({
-      situation: text(u?.situation),
+      emoji: text(u?.emoji) || '📍',
+      scene: text(u?.scene),
       register: (USE_REGISTERS.includes(text(u?.register)) ? text(u?.register) : 'neutral') as UseRegister,
+      phrase: text(u?.phrase),
       example: text(u?.example),
     }))
-    .filter(u => u.situation && u.example)
-    .slice(0, 5)
+    .filter(u => u.scene && u.phrase && u.example)
+    .slice(0, 4)
   const avoid = (Array.isArray(raw.avoid) ? raw.avoid : [])
-    .map((a: Record<string, unknown>) => ({ situation: text(a?.situation), why: text(a?.why) }))
-    .filter(a => a.situation && a.why)
-    .slice(0, 3)
-  if (uses.length === 0) throw new Error('generateUseCases: model returned no usable situations')
-  return { uses, avoid }
+    .map((a: Record<string, unknown>) => ({ scene: text(a?.scene), instead: text(a?.instead), why: text(a?.why) }))
+    .filter(a => a.scene && a.instead)
+    .slice(0, 2)
+  const vibe = toStringList(raw.vibe).map(v => v.trim()).slice(0, 3)
+  const f = Number(raw.formality)
+  const formality = Number.isFinite(f) ? Math.min(5, Math.max(1, Math.round(f))) : 3
+  if (uses.length === 0) throw new Error('generateUseCases: model returned no usable scenes')
+  return { v: 2, vibe, formality, uses, avoid }
 }

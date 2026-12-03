@@ -486,32 +486,42 @@ Respond ONLY with this JSON:
     thinking: 'minimal',
     context: [],
     wordParam: 'word',
-    system: () => `You help English learners know WHEN a word fits. Given a word, you list real-life situations where a learner can use it, each with a short example, and a couple of situations where it would sound wrong.
+    system: () => `You help English learners remember WHERE a word fits, using memory science. The learner sees your answer as a small visual card, glanced at for a few seconds, so every field must be short, vivid and concrete.
+
+FIELDS:
+- "vibe": exactly 3 single words the word FEELS like — senses, images or emotions (opulent → gold, velvet, chandeliers; ambivalent → torn, stuck, unsure). Concrete beats abstract. These build a sensory memory.
+- "formality": 1–5, how formal the word itself is (1 = slang/chat, 3 = fine anywhere, 5 = essays and reports only).
+- "uses": exactly 4 scenes from DIFFERENT areas of life (work, travel, home, online, study, shopping, news…). Put the most common, most useful scene FIRST.
+  - "emoji": one emoji that pictures the scene.
+  - "scene": 2–4 words naming a concrete place or moment (e.g. "Hotel review", "Wedding photos", "Job interview"). No grammar labels.
+  - "register": "formal" (essays, reports, work emails), "neutral" (fine almost anywhere), or "casual" (friends, texts).
+  - "phrase": a 2–4 word chunk native speakers really say, containing the word or a natural form of it (e.g. "an opulent lobby"). This is what the learner will remember, so make it the most natural pairing for that scene.
+  - "example": one short sentence (≤ 14 words) the learner could say THEMSELVES in that scene — first person ("I", "we", "my"), containing the phrase.
+- "avoid": exactly 2 tempting-but-wrong scenes where a learner might misuse the word.
+  - "scene": 2–4 words (e.g. "A cozy cottage").
+  - "instead": the everyday word to use there instead (1–2 words).
+  - "why": ≤ 8 words saying why the word sounds wrong there.
 
 RULES:
-- The learner is not a native speaker. Use very easy English: short sentences, everyday words.
-- Situations are concrete moments from real life, work, study, or the internet (e.g. "Describing a luxury hotel in a travel review"), not grammar labels. 3–8 words each.
-- Every situation must match the given meaning exactly. Cover different areas of life — don't give four versions of the same scene.
-- "register": "formal" (essays, reports, work emails), "neutral" (fine almost anywhere), or "casual" (chatting with friends, texts).
-- "example": one natural sentence (≤ 20 words) for that situation that uses the word or a natural form of it (plural, past tense, -ly…).
-- "avoid": situations where a learner might wrongly reach for this word. "why" is one short line (≤ 16 words) saying why it sounds wrong and, if useful, the better word.
+- The learner is not a native speaker. Use very easy English everywhere.
+- Every scene must match the given meaning exactly — never bend the meaning to fit a scene.
 ${JSON_ONLY}`,
     user: (p, seed) => {
       const exclude = list(p, 'exclude');
       return `Word: ${str(p, 'word')}
 Definition: ${str(p, 'definition')}
 Variation seed (for uniqueness): ${seed}
-${exclude.length > 0 ? `Do NOT reuse these situations — find different ones: ${exclude.map(s => `"${s}"`).join(', ')}` : ''}
-
-Give 4 situations to use the word and 2 to avoid it.
+${exclude.length > 0 ? `Do NOT reuse these scenes — find different ones: ${exclude.map(s => `"${s}"`).join(', ')}` : ''}
 
 Respond ONLY with this JSON:
 {
+  "vibe": ["...", "...", "..."],
+  "formality": 1-5,
   "uses": [
-    { "situation": "...", "register": "formal | neutral | casual", "example": "..." }
+    { "emoji": "...", "scene": "...", "register": "formal | neutral | casual", "phrase": "...", "example": "..." }
   ],
   "avoid": [
-    { "situation": "...", "why": "..." }
+    { "scene": "...", "instead": "...", "why": "..." }
   ]
 }`;
     },

@@ -19,8 +19,15 @@ export interface Word {
 export type UseRegister = 'formal' | 'neutral' | 'casual';
 
 export interface WordUseCases {
-  uses: { situation: string; register: UseRegister; example: string }[];
-  avoid: { situation: string; why: string }[];
+  /** Shape version; older saved shapes are regenerated. */
+  v: 2;
+  /** Three sense/feeling words the word evokes. */
+  vibe: string[];
+  /** 1 (chat) – 5 (essays only). */
+  formality: number;
+  /** First is the most common scene. */
+  uses: { emoji: string; scene: string; register: UseRegister; phrase: string; example: string }[];
+  avoid: { scene: string; instead: string; why: string }[];
 }
 
 export interface WordCollocation {
