@@ -8,10 +8,19 @@ export interface Word {
   example_sentence: string | null;
   emotion_anchor: string | null;
   memory_technique?: string | null;
+  /** AI "where can I use this word?" ideas, saved once and shown beside the memory hook. */
+  use_cases?: WordUseCases | null;
   source: 'user' | 'native_pulse';
   register: Register;
   frequency_band: number;
   created_at: string;
+}
+
+export type UseRegister = 'formal' | 'neutral' | 'casual';
+
+export interface WordUseCases {
+  uses: { situation: string; register: UseRegister; example: string }[];
+  avoid: { situation: string; why: string }[];
 }
 
 export interface WordCollocation {

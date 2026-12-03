@@ -475,6 +475,48 @@ Respond ONLY with this JSON:
 }`,
   },
 
+  // --- Where can I use this word? (shown beside the memory hook) ---
+  use_cases: {
+    params: {
+      word: WORD,
+      definition: DEFINITION,
+      exclude: { kind: 'list', maxItems: 12, maxLength: 120, optional: true },
+    },
+    temperature: 0.8,
+    thinking: 'minimal',
+    context: [],
+    wordParam: 'word',
+    system: () => `You help English learners know WHEN a word fits. Given a word, you list real-life situations where a learner can use it, each with a short example, and a couple of situations where it would sound wrong.
+
+RULES:
+- The learner is not a native speaker. Use very easy English: short sentences, everyday words.
+- Situations are concrete moments from real life, work, study, or the internet (e.g. "Describing a luxury hotel in a travel review"), not grammar labels. 3–8 words each.
+- Every situation must match the given meaning exactly. Cover different areas of life — don't give four versions of the same scene.
+- "register": "formal" (essays, reports, work emails), "neutral" (fine almost anywhere), or "casual" (chatting with friends, texts).
+- "example": one natural sentence (≤ 20 words) for that situation that uses the word or a natural form of it (plural, past tense, -ly…).
+- "avoid": situations where a learner might wrongly reach for this word. "why" is one short line (≤ 16 words) saying why it sounds wrong and, if useful, the better word.
+${JSON_ONLY}`,
+    user: (p, seed) => {
+      const exclude = list(p, 'exclude');
+      return `Word: ${str(p, 'word')}
+Definition: ${str(p, 'definition')}
+Variation seed (for uniqueness): ${seed}
+${exclude.length > 0 ? `Do NOT reuse these situations — find different ones: ${exclude.map(s => `"${s}"`).join(', ')}` : ''}
+
+Give 4 situations to use the word and 2 to avoid it.
+
+Respond ONLY with this JSON:
+{
+  "uses": [
+    { "situation": "...", "register": "formal | neutral | casual", "example": "..." }
+  ],
+  "avoid": [
+    { "situation": "...", "why": "..." }
+  ]
+}`;
+    },
+  },
+
   // --- Definition + register ---
   definition: {
     params: {

@@ -1,5 +1,6 @@
 import { supabase } from './supabase'
 import { CREI_PROMPT_BANK } from './crei-prompts'
+import type { WordUseCases, UseRegister } from './types'
 
 // Prompts live in the llm-proxy edge function (supabase/functions/llm-proxy/
 // tasks.ts). The client names a task and sends its inputs; the server adds
@@ -603,4 +604,27 @@ export async function explainHabits(habits: string[]): Promise<HabitLesson[]> {
     }))
     .filter(l => l.title && l.why)
     .slice(0, 5);
+}
+
+// --- Where can I use this word? (beside the memory hook in review) ---
+const USE_REGISTERS: readonly string[] = ['formal', 'neutral', 'casual']
+
+export async function generateUseCases(word: string, definition: string, exclude: string[] = []): Promise<WordUseCases> {
+  const content = await callTask('use_cases', { word, definition, exclude: exclude.slice(0, 12) })
+  const raw = parseLLMJson<{ uses?: unknown; avoid?: unknown }>(content, 'generateUseCases')
+  const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
+  const uses = (Array.isArray(raw.uses) ? raw.uses : [])
+    .map((u: Record<string, unknown>) => ({
+      situation: text(u?.situation),
+      register: (USE_REGISTERS.includes(text(u?.register)) ? text(u?.register) : 'neutral') as UseRegister,
+      example: text(u?.example),
+    }))
+    .filter(u => u.situation && u.example)
+    .slice(0, 5)
+  const avoid = (Array.isArray(raw.avoid) ? raw.avoid : [])
+    .map((a: Record<string, unknown>) => ({ situation: text(a?.situation), why: text(a?.why) }))
+    .filter(a => a.situation && a.why)
+    .slice(0, 3)
+  if (uses.length === 0) throw new Error('generateUseCases: model returned no usable situations')
+  return { uses, avoid }
 }

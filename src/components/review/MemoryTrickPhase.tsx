@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { Volume2, ArrowDown, ArrowRight } from 'lucide-react';
 import type { DueWordItem } from './types';
 import { HERO, HERO_BUTTON, HERO_MUTED, SURFACE, ink } from './twoTone';
+import { UseCasesPanel } from './UseCasesPanel';
 
 interface Props {
   currentItem: DueWordItem;
@@ -307,7 +308,7 @@ export function MemoryTrickPhase({ currentItem, onNext }: Props) {
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -22 }}
       transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
-      className="mt-4"
+      className="mt-4 grid gap-4 lg:grid-cols-2 lg:items-start"
     >
       <div className="rounded-[2rem] overflow-hidden flex flex-col relative" style={{ ...SURFACE, ...CARD_STYLE }}>
         {/* ── Hero: badge, word, definition on the green ───────────── */}
@@ -384,6 +385,9 @@ export function MemoryTrickPhase({ currentItem, onNext }: Props) {
           </motion.button>
         </div>
       </div>
+
+      {/* ── Where to use it (beside the hook on wide screens, below on phones) ── */}
+      <UseCasesPanel key={currentItem.word.id} word={currentItem.word} className="lg:h-[min(calc(100dvh-13rem),640px)]" />
     </motion.div>
   );
 }

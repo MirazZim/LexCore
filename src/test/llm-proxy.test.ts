@@ -13,6 +13,7 @@ const sampleParams: Record<string, Record<string, unknown>> = {
   pos_tips: { pos: null, cefr: "B2" },
   cloze_dialogue: { word: "errand", definition: "a short trip" },
   memory_trick: { word: "errand", definition: "a short trip" },
+  use_cases: { word: "errand", definition: "a short trip", exclude: ["At the bank"] },
   definition: { word: "errand", style: "ielts" },
   word_bundle: { word: "errand", style: "daily" },
   score_writing: { prompt: "Some say X. Discuss.", question_type: "opinion", user_text: "Government must invest in parks." },
