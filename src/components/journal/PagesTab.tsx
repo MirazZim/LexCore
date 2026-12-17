@@ -55,7 +55,7 @@ export function PagesTab({ header }: { header?: React.ReactNode }) {
           <div className="space-y-2">
             {m.items.map(e => (
               <button key={e.id} type="button" onClick={() => setOpenId(e.id)}
-                className="nj-card w-full text-left px-4 py-3 flex items-start gap-3 hover:brightness-125 transition">
+                className="nj-card nj-lift w-full text-left px-4 py-3 flex items-start gap-3">
                 <span className="text-2xl leading-none mt-0.5">{e.mood ? MOOD_FACES[e.mood - 1] : '·'}</span>
                 <span className="flex-1 min-w-0">
                   <span className="flex items-center gap-2 text-sm" style={{ color: NIGHT.text }}>

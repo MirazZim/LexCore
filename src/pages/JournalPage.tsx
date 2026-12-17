@@ -17,6 +17,9 @@ import { RecapCard, useRecapTrigger } from '@/components/journal/RecapCard';
 import { LetterEditor, LettersList } from '@/components/journal/Letters';
 import { TonightExtras } from '@/components/journal/TonightExtras';
 import { WhySheet } from '@/components/journal/WhySheet';
+import { NightSky } from '@/components/journal/NightSky';
+import { CozyRoom } from '@/components/journal/CozyRoom';
+import { motion } from 'framer-motion';
 import {
   JOURNAL_DEFAULTS, useGrowthEntries, useJournalDates, useJournalEntry, useJournalRecaps, useJournalSettings, useLastNightEntry,
 } from '@/hooks/useJournal';
@@ -108,112 +111,128 @@ export default function JournalPage() {
   return (
     <AppLayout>
       <style>{NIGHT_STYLES}</style>
-      <div className="min-h-[calc(100vh-6rem)] -mt-24 pt-24 transition-colors duration-700" style={{ background: nightLook ? NIGHT.bg : undefined }}>
-        <div className="max-w-2xl mx-auto px-4 pt-6 pb-16">
-          <div className="flex items-end justify-between gap-4">
+      <div className="relative overflow-hidden min-h-screen -mt-24 pt-24" style={{ background: NIGHT.bg }}>
+        {/* Bright stars at night, a fainter sky by day; covers the whole page as you scroll */}
+        <NightSky dim={!nightLook} cover />
+        <div className="relative z-10 max-w-6xl mx-auto px-4 lg:px-8 pt-5 pb-10 lg:pb-6">
+          {/* Title on the left; tabs and buttons share the same row on big screens */}
+          <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4">
             <div>
               <p className="text-[10px] font-bold uppercase tracking-[0.3em]" style={{ color: NIGHT.accent }}>Night Journal</p>
-              <h1 className="mt-2 text-3xl font-bold tracking-tight" style={{ color: NIGHT.text, fontFamily: "'Space Grotesk', sans-serif" }}>
+              <h1 className="mt-1.5 text-3xl lg:text-4xl font-bold tracking-tight" style={{ color: NIGHT.text, fontFamily: "'Space Grotesk', sans-serif" }}>
                 {!settings && !loading ? 'Ten quiet minutes before sleep' : TITLES[tab]}
               </h1>
             </div>
             {settings && (
-              <div className="flex gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex flex-wrap p-1 rounded-2xl" style={{ background: 'rgba(255,255,255,0.04)', border: `1px solid ${NIGHT.border}` }}>
+                  {TABS.map(t => (
+                    <button key={t.id} type="button" onClick={() => { setTab(t.id); setAskPageId(null); setReadTonight(false); }}
+                      className="relative h-9 px-4 text-sm font-medium rounded-xl transition-colors duration-300"
+                      style={{ color: tab === t.id ? '#1c1917' : NIGHT.muted }}>
+                      {tab === t.id && (
+                        <motion.span layoutId="journal-tab-pill" className="absolute inset-0 rounded-xl"
+                          style={{ background: NIGHT.accent }} transition={{ type: 'spring', stiffness: 260, damping: 30 }} />
+                      )}
+                      <span className="relative">{t.label}</span>
+                    </button>
+                  ))}
+                </div>
                 <button type="button" aria-label="Why it works" onClick={() => setWhyOpen(true)}
-                  className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ color: NIGHT.muted, background: 'rgba(255,255,255,0.04)' }}>
+                  className="w-11 h-11 rounded-xl flex items-center justify-center transition-colors hover:text-white"
+                  style={{ color: NIGHT.muted, background: 'rgba(255,255,255,0.04)', border: `1px solid ${NIGHT.border}` }}>
                   <Info className="w-5 h-5" />
                 </button>
                 <button type="button" aria-label="Journal settings" onClick={() => setSettingsOpen(true)}
-                  className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ color: NIGHT.muted, background: 'rgba(255,255,255,0.04)' }}>
+                  className="w-11 h-11 rounded-xl flex items-center justify-center transition-colors hover:text-white"
+                  style={{ color: NIGHT.muted, background: 'rgba(255,255,255,0.04)', border: `1px solid ${NIGHT.border}` }}>
                   <Settings2 className="w-5 h-5" />
                 </button>
               </div>
             )}
           </div>
 
-          {settings && (
-            <div className="mt-6 inline-flex flex-wrap p-1 rounded-2xl" style={{ background: 'rgba(255,255,255,0.04)' }}>
-              {TABS.map(t => (
-                <button key={t.id} type="button" onClick={() => { setTab(t.id); setAskPageId(null); }}
-                  className="h-9 px-4 text-sm font-medium rounded-xl transition-colors"
-                  style={tab === t.id ? { background: NIGHT.accent, color: '#1c1917' } : { color: NIGHT.muted }}>
-                  {t.label}
-                </button>
-              ))}
-            </div>
-          )}
-
-          <div className="mt-8 space-y-5">
+          <div className="mt-6">
             {loading ? (
               <p className="text-sm" style={{ color: NIGHT.faint }}>Loading…</p>
             ) : !settings ? (
-              <JournalSetup settings={null} />
+              <div className="max-w-2xl"><JournalSetup settings={null} /></div>
             ) : tab === 'pages' ? (
-              <PagesTab header={
-                <div className="space-y-5">
-                  {recaps.slice(0, 2).map(r => <RecapCard key={r.id} recap={r} />)}
-                  <LettersList />
-                  <button type="button" className="nj-link inline-flex items-center gap-1.5"
-                    onClick={() => navigate(`/journal/book?year=${today.slice(0, 4)}`)}>
-                    <BookOpen className="w-4 h-4" /> Make a book of your year
-                  </button>
-                </div>
-              } />
-            ) : tab === 'growth' ? (
-              <GrowthTab />
-            ) : tab === 'ask' ? (
-              askPageId
-                ? <PageView id={askPageId} onBack={() => setAskPageId(null)} />
-                : <AskTab onOpenPage={setAskPageId} />
-            ) : tab === 'about' ? (
-              <AboutYouTab />
-            ) : tonight && readTonight ? (
-              <PageView id={tonight.id} onBack={() => setReadTonight(false)} />
-            ) : tonight ? (
-              <>
-                <div className="nj-card p-6 sm:p-8">
-                  <p className="text-sm" style={{ color: NIGHT.accent }}>Tonight's page is written ✓</p>
-                  {tonight.is_private ? (
-                    <p className="mt-4 text-lg" style={{ color: NIGHT.text, fontFamily: 'ui-serif, Georgia, serif' }}>Saved just for you. Good night.</p>
-                  ) : tonight.ai_reply ? (
-                    <>
-                      <p className="mt-4 text-lg leading-relaxed" style={{ color: NIGHT.text, fontFamily: 'ui-serif, Georgia, serif' }}>{tonight.ai_reply}</p>
-                      {tonight.sleep_on && (
-                        <p className="mt-4 text-sm" style={{ color: NIGHT.muted }}><span style={{ color: NIGHT.accent }}>Sleep on this:</span> {tonight.sleep_on}</p>
-                      )}
-                    </>
-                  ) : (
-                    <p className="mt-4" style={{ color: NIGHT.muted }}>Saved. Your goodnight note will be here in the morning.</p>
-                  )}
-                  <button type="button" className="nj-link mt-6" onClick={() => setReadTonight(true)}>Read tonight's page</button>
-                </div>
-                <MoonStreak s={streak} />
-              </>
-            ) : isOpen ? (
-              <>
-                <div className="nj-card p-6 sm:p-8 text-center">
-                  <p className="text-xl font-semibold" style={{ color: NIGHT.text, fontFamily: "'Space Grotesk', sans-serif" }}>
-                    {streak.freshStart ? `Chapter ${streak.chapter} begins tonight.` : "Tonight's page is open"}
-                  </p>
-                  <p className="text-sm mt-2" style={{ color: NIGHT.faint }}>About 10 quiet minutes.</p>
-                  <button type="button" className="nj-btn mt-6" onClick={() => setRitualOpen(true)}>Open tonight's page</button>
-                </div>
-                <MoonStreak s={streak} />
-                <TonightExtras settings={settings} today={today} deepActive={deepNight ? { night: deepNight } : null} onLetter={() => setLetterOpen(true)} />
-              </>
-            ) : (
-              <>
-                {morningEntry && (
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-[0.2em] mb-3" style={{ color: NIGHT.faint }}>Your morning note</p>
-                    <MorningNote entry={morningEntry} today={today}
-                      streak={streakLastNight.streak} nightsWritten={streakLastNight.nightsWritten} />
+              <div className="max-w-3xl">
+                <PagesTab header={
+                  <div className="space-y-5">
+                    {recaps.slice(0, 2).map(r => <RecapCard key={r.id} recap={r} />)}
+                    <LettersList />
+                    <button type="button" className="nj-link inline-flex items-center gap-1.5"
+                      onClick={() => navigate(`/journal/book?year=${today.slice(0, 4)}`)}>
+                      <BookOpen className="w-4 h-4" /> Make a book of your year
+                    </button>
                   </div>
-                )}
-                <LockedTonight window={w} ifThenPlan={settings.if_then_plan} onOpenEarly={openEarlyNow} />
-                <MoonStreak s={streak} />
-                <TonightExtras settings={settings} today={today} deepActive={deepNight ? { night: deepNight } : null} onLetter={() => setLetterOpen(true)} />
-              </>
+                } />
+              </div>
+            ) : tab === 'growth' ? (
+              <div className="max-w-4xl"><GrowthTab /></div>
+            ) : tab === 'ask' ? (
+              <div className="max-w-3xl">
+                {askPageId
+                  ? <PageView id={askPageId} onBack={() => setAskPageId(null)} />
+                  : <AskTab onOpenPage={setAskPageId} />}
+              </div>
+            ) : tab === 'about' ? (
+              <div className="max-w-3xl"><AboutYouTab /></div>
+            ) : tonight && readTonight ? (
+              <div className="max-w-3xl"><PageView id={tonight.id} onBack={() => setReadTonight(false)} /></div>
+            ) : (
+              /* Tonight: the sleepy room on the left, everything for tonight on the right.
+                 On big screens it fits one screen; long morning notes scroll inside their column. */
+              <div className="grid gap-5 lg:grid-cols-[1fr_1.15fr] lg:h-[min(calc(100vh-14rem),500px)] lg:min-h-[440px]">
+                <div className="min-h-0">
+                  <CozyRoom fill />
+                </div>
+                <div className="flex flex-col gap-4 min-h-0 lg:overflow-y-auto lg:pr-1 nj-scroll">
+                  {tonight ? (
+                    <div className="nj-card p-6">
+                      <p className="text-sm" style={{ color: NIGHT.accent }}>Tonight's page is written ✓</p>
+                      {tonight.is_private ? (
+                        <p className="mt-3 text-lg" style={{ color: NIGHT.text, fontFamily: 'ui-serif, Georgia, serif' }}>Saved just for you. Good night.</p>
+                      ) : tonight.ai_reply ? (
+                        <>
+                          <p className="mt-3 text-lg leading-relaxed" style={{ color: NIGHT.text, fontFamily: 'ui-serif, Georgia, serif' }}>{tonight.ai_reply}</p>
+                          {tonight.sleep_on && (
+                            <p className="mt-3 text-sm" style={{ color: NIGHT.muted }}><span style={{ color: NIGHT.accent }}>Sleep on this:</span> {tonight.sleep_on}</p>
+                          )}
+                        </>
+                      ) : (
+                        <p className="mt-3" style={{ color: NIGHT.muted }}>Saved. Your goodnight note will be here in the morning.</p>
+                      )}
+                      <button type="button" className="nj-link mt-5" onClick={() => setReadTonight(true)}>Read tonight's page</button>
+                    </div>
+                  ) : isOpen ? (
+                    <div className="nj-card p-6 text-center">
+                      <p className="text-xl font-semibold" style={{ color: NIGHT.text, fontFamily: "'Space Grotesk', sans-serif" }}>
+                        {streak.freshStart ? `Chapter ${streak.chapter} begins tonight.` : "Tonight's page is open"}
+                      </p>
+                      <p className="text-sm mt-1.5" style={{ color: NIGHT.faint }}>About 10 quiet minutes.</p>
+                      <button type="button" className="nj-btn mt-5" onClick={() => setRitualOpen(true)}>Open tonight's page</button>
+                    </div>
+                  ) : (
+                    <>
+                      {morningEntry && (
+                        <div>
+                          <p className="text-xs font-semibold uppercase tracking-[0.2em] mb-3" style={{ color: NIGHT.faint }}>Your morning note</p>
+                          <MorningNote entry={morningEntry} today={today}
+                            streak={streakLastNight.streak} nightsWritten={streakLastNight.nightsWritten} />
+                        </div>
+                      )}
+                      <LockedTonight window={w} ifThenPlan={settings.if_then_plan} onOpenEarly={openEarlyNow} />
+                    </>
+                  )}
+                  <MoonStreak s={streak} />
+                  {!tonight && (
+                    <TonightExtras settings={settings} today={today} deepActive={deepNight ? { night: deepNight } : null} onLetter={() => setLetterOpen(true)} />
+                  )}
+                </div>
+              </div>
             )}
           </div>
         </div>

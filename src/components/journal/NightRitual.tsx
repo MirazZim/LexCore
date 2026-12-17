@@ -9,7 +9,8 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { NIGHT, NIGHT_STYLES } from './NightTheme';
-import { ArriveStep, FeelingStep, GoodThingsStep, ParkStep, QuickStep, WriteStep, YesterdayStep, fade, type DraftWorry } from './steps';
+import { ArriveStep, FeelingStep, GoodThingsStep, ParkStep, QuickStep, StepDots, WriteStep, YesterdayStep, fade, type DraftWorry } from './steps';
+import { NightSky } from './NightSky';
 import { MorningNoteSheet } from './MorningNote';
 import { useCheckWorry, useGrowthEntries, useJournalWorries, useSaveJournalSettings, useSaveNightEntry, useUpdateEntry, type NewEntry } from '@/hooks/useJournal';
 import { SKILLS, advanceSkill, mondayOf, skillForNight } from '@/lib/journal/skills';
@@ -209,8 +210,16 @@ export function NightRitual({ journalDate, window: w, settings, nightsWritten, r
           <X className="w-5 h-5" />
         </button>
       )}
+      <NightSky />
+      {/* Where you are in tonight's page */}
+      {draft.step !== 'arrive' && draft.step !== 'goodnight' && (() => {
+        const steps: Step[] = draft.kind === 'short'
+          ? ['feeling', 'quick', 'goodnight']
+          : ['feeling', ...(planToCheck || worriesToCheck.length ? ['yesterday' as Step] : []), 'write', 'park', 'good', 'goodnight'];
+        return <div className="relative z-10"><StepDots total={steps.length} current={Math.max(0, steps.indexOf(draft.step))} /></div>;
+      })()}
       <AnimatePresence mode="wait">
-        <motion.div key={draft.step} {...fade}>
+        <motion.div key={draft.step} {...fade} className="relative z-10">
           {draft.step === 'arrive' && (
             <ArriveStep
               late={draft.kind === 'short' && late}
@@ -393,9 +402,13 @@ function Goodnight({ journalDate, draft, question, wordsOffered, gratitudeStyle,
         </>
       )}
 
-      {(phase === 'saving' || phase === 'waiting') && (
-        <motion.div className="nj-motion w-3 h-3 rounded-full" style={{ background: NIGHT.accent }}
-          animate={{ opacity: [0.2, 1, 0.2], scale: [1, 1.4, 1] }} transition={{ duration: 2.4, repeat: Infinity }} />
+      {phase !== 'error' && (
+        <motion.div className="nj-motion rounded-full mb-10"
+          style={{ width: 64, height: 64, background: 'radial-gradient(circle at 35% 35%, #fbe3b0, #f5c97a 60%, #d9a85a)',
+            boxShadow: '0 0 60px rgba(245,201,122,0.35), 0 0 140px rgba(245,201,122,0.15)' }}
+          initial={{ y: 60, opacity: 0 }}
+          animate={phase === 'done' ? { y: 0, opacity: 1 } : { y: [60, 40, 60], opacity: [0.4, 0.8, 0.4] }}
+          transition={phase === 'done' ? { duration: 2, ease: 'easeOut' } : { duration: 3, repeat: Infinity, ease: 'easeInOut' }} />
       )}
 
       {phase === 'done' && (

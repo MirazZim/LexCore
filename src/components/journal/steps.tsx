@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import { motion } from 'framer-motion';
-import { Archive, Lock, Moon, Shuffle } from 'lucide-react';
+import { Archive, Lock, Moon, Shuffle, Star } from 'lucide-react';
 import { NIGHT } from './NightTheme';
 import { MOOD_FACES, feelingsFor, isVaguePlan, type Feeling, type GratitudeStyle } from '@/lib/journal/content';
 import { countWords } from '@/lib/journal/text-stats';
@@ -16,6 +16,24 @@ export const fade = {
   exit: { opacity: 0 },
   transition: { duration: 0.6, ease: 'easeOut' },
 } as const;
+
+/** Small dots at the top of the ritual: where you are, without a countdown feel. */
+export function StepDots({ total, current }: { total: number; current: number }) {
+  return (
+    <div className="flex items-center justify-center gap-2 pt-6" aria-label={`Step ${current + 1} of ${total}`}>
+      {Array.from({ length: total }, (_, i) => (
+        <motion.span key={i} className="rounded-full"
+          animate={{
+            width: i === current ? 22 : 6,
+            opacity: i <= current ? 1 : 0.35,
+            backgroundColor: i <= current ? NIGHT.accent : 'rgba(255,255,255,0.25)',
+          }}
+          transition={{ duration: 0.6, ease: 'easeOut' }}
+          style={{ height: 6 }} />
+      ))}
+    </div>
+  );
+}
 
 export function StepShell({ title, hint, children, footer }: { title: ReactNode; hint?: ReactNode; children: ReactNode; footer?: ReactNode }) {
   return (
@@ -43,15 +61,7 @@ export function ArriveStep({ late, showSleepPrepTip, ifThenPlan, lesson, deepNig
 }) {
   return (
     <motion.div {...fade} className="min-h-[80vh] flex flex-col items-center justify-center text-center px-6">
-      <motion.div
-        className="nj-motion rounded-full flex items-center justify-center"
-        style={{ width: 120, height: 120, background: NIGHT.accentSoft, boxShadow: '0 0 60px rgba(245,201,122,0.12)' }}
-        animate={{ scale: [1, 1.3, 1] }}
-        transition={{ duration: 8, ease: 'easeInOut' }}
-      >
-        <Moon className="w-10 h-10" style={{ color: NIGHT.accent }} />
-      </motion.div>
-      <p className="mt-8 text-lg" style={{ color: NIGHT.text, fontFamily: 'ui-serif, Georgia, serif' }}>Breathe in… and out.</p>
+      <BreathingMoon />
       {late && <p className="mt-3 text-sm" style={{ color: NIGHT.muted }}>It's late. Let's keep tonight short.</p>}
       {ifThenPlan && !late && !lesson && <p className="mt-3 text-sm italic" style={{ color: NIGHT.faint }}>{ifThenPlan}</p>}
       {deepNight && <p className="mt-3 text-sm" style={{ color: NIGHT.accent }}>Deep Write · night {deepNight} of 4</p>}
@@ -71,6 +81,35 @@ export function ArriveStep({ late, showSleepPrepTip, ifThenPlan, lesson, deepNig
         </button>
       )}
     </motion.div>
+  );
+}
+
+/** Grows for 4 seconds (breathe in), shrinks for 4 (breathe out), as long as you like. */
+function BreathingMoon() {
+  const [inhale, setInhale] = useState(true);
+  useEffect(() => {
+    const id = setInterval(() => setInhale(v => !v), 4000);
+    return () => clearInterval(id);
+  }, []);
+  return (
+    <>
+      <div className="relative flex items-center justify-center" style={{ width: 200, height: 200 }}>
+        <motion.div className="nj-motion absolute rounded-full"
+          style={{ width: 200, height: 200, background: 'radial-gradient(circle, rgba(245,201,122,0.18), transparent 70%)' }}
+          animate={{ scale: inhale ? 1.15 : 0.75, opacity: inhale ? 1 : 0.5 }}
+          transition={{ duration: 4, ease: 'easeInOut' }} />
+        <motion.div className="nj-motion rounded-full flex items-center justify-center"
+          style={{ width: 110, height: 110, background: NIGHT.accentSoft, border: '1px solid rgba(245,201,122,0.18)' }}
+          animate={{ scale: inhale ? 1.25 : 0.95 }}
+          transition={{ duration: 4, ease: 'easeInOut' }}>
+          <Moon className="w-10 h-10" style={{ color: NIGHT.accent }} />
+        </motion.div>
+      </div>
+      <motion.p key={String(inhale)} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 1 }}
+        className="mt-6 text-lg" style={{ color: NIGHT.text, fontFamily: 'ui-serif, Georgia, serif' }}>
+        {inhale ? 'Breathe in…' : '…and out.'}
+      </motion.p>
+    </>
   );
 }
 
@@ -96,12 +135,17 @@ export function FeelingStep({ mood, feeling, nightsWritten, onMood, onFeeling, o
       </>}>
       <div className="flex justify-between max-w-sm">
         {MOOD_FACES.map((face, i) => (
-          <button key={face} type="button" aria-label={`Mood ${i + 1} of 5`}
+          <motion.button key={face} type="button" aria-label={`Mood ${i + 1} of 5`}
             onClick={() => { onMood(i + 1); onFeeling(null); }}
-            className="text-4xl rounded-2xl p-2 transition-all"
-            style={{ opacity: mood && mood !== i + 1 ? 0.35 : 1, background: mood === i + 1 ? NIGHT.accentSoft : 'transparent' }}>
+            whileHover={{ scale: 1.15, y: -3 }} whileTap={{ scale: 0.9 }}
+            animate={{ opacity: mood && mood !== i + 1 ? 0.35 : 1, scale: mood === i + 1 ? 1.12 : 1 }}
+            className="text-4xl rounded-2xl p-2"
+            style={{
+              background: mood === i + 1 ? NIGHT.accentSoft : 'transparent',
+              boxShadow: mood === i + 1 ? '0 0 30px rgba(245,201,122,0.25)' : 'none',
+            }}>
             {face}
-          </button>
+          </motion.button>
         ))}
       </div>
       {mood && (
@@ -260,8 +304,9 @@ export function WriteStep({
         </div>
       )}
 
+      <div className="nj-paper mt-8">
       <textarea
-        className="nj-writing mt-8 min-h-[45vh]"
+        className="nj-writing min-h-[45vh]"
         value={body}
         onChange={e => onBody(e.target.value.slice(0, 10000))}
         placeholder="Start with one sentence about today."
@@ -270,6 +315,7 @@ export function WriteStep({
         autoComplete="off"
         autoFocus
       />
+      </div>
 
       <p className="text-xs mt-4" style={{ color: NIGHT.faint }}>
         Stuck on a word? Write it in Bangla inside [brackets]. You'll get the English word in the morning.
@@ -397,12 +443,25 @@ export function ParkStep({ worries, plan, tomorrow, maxDate, onWorries, onPlan, 
       ) : (
         <>
           {worries.some(w => w.text.trim()) && (
-            <motion.div {...fade} className="flex items-center gap-2 mb-6 text-sm" style={{ color: NIGHT.faint }}>
-              <motion.span className="nj-motion" initial={{ scaleY: 1.4 }} animate={{ scaleY: 1 }} transition={{ duration: 0.6 }}>
-                <Archive className="w-4 h-4" />
-              </motion.span>
-              Your worries are in the box for tonight.
-            </motion.div>
+            <div className="mb-8">
+              <div className="relative h-10 mb-2">
+                {worries.filter(w => w.text.trim()).map((w, i) => (
+                  <motion.span key={i} className="nj-motion nj-chip absolute left-0 top-0 whitespace-nowrap"
+                    initial={{ x: i * 18, y: 0, opacity: 1, scale: 1 }}
+                    animate={{ x: 0, y: 16, opacity: 0, scale: 0.4 }}
+                    transition={{ duration: 1.4, delay: i * 0.25, ease: 'easeIn' }}>
+                    {w.text.slice(0, 30)}
+                  </motion.span>
+                ))}
+              </div>
+              <motion.div className="flex items-center gap-2 text-sm" style={{ color: NIGHT.faint }}
+                initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1.2, duration: 0.8 }}>
+                <motion.span className="nj-motion" animate={{ scale: [1, 1.25, 1] }} transition={{ delay: 1.4, duration: 0.8 }}>
+                  <Archive className="w-4 h-4" style={{ color: NIGHT.accent }} />
+                </motion.span>
+                Your worries are in the box for tonight.
+              </motion.div>
+            </div>
           )}
           <ListInputs items={plan} max={3} maxLength={120} placeholder="e.g. Call Rahim at 10 about the job"
             onChange={onPlan} nudge={t => (isVaguePlan(t) ? 'Make it specific: when, where, or how?' : null)} />
@@ -428,9 +487,17 @@ export function GoodThingsStep({ style, items, why, onItems, onWhy, onNext }: {
       footer={<button type="button" className="nj-btn" disabled={!filled[0].trim()} onClick={onNext}>Goodnight</button>}>
       <div className="space-y-2">
         {filled.map((v, i) => (
-          <input key={i} className="nj-input" value={v} maxLength={200}
-            placeholder={style.count === 1 ? 'Write it here…' : `${i + 1}.`}
-            onChange={e => { const next = [...filled]; next[i] = e.target.value; onItems(next); }} />
+          <div key={i} className="flex items-center gap-3">
+            <motion.span className="nj-motion shrink-0"
+              animate={{ scale: v.trim() ? [1, 1.35, 1] : 1, opacity: v.trim() ? 1 : 0.3 }}
+              transition={{ duration: 0.6 }}>
+              <Star className="w-5 h-5" style={{ color: NIGHT.accent, fill: v.trim() ? NIGHT.accent : 'transparent',
+                filter: v.trim() ? 'drop-shadow(0 0 8px rgba(245,201,122,0.6))' : 'none' }} />
+            </motion.span>
+            <input className="nj-input" value={v} maxLength={200}
+              placeholder={style.count === 1 ? 'Write it here…' : `${i + 1}.`}
+              onChange={e => { const next = [...filled]; next[i] = e.target.value; onItems(next); }} />
+          </div>
         ))}
       </div>
       {filled[0].trim() && (
