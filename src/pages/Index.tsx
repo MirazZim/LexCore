@@ -15,6 +15,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { seedWordsIfEmpty } from '@/lib/seed-words';
 import { getIdentity } from '@/lib/identity';
 import { loadReviewPage } from '@/lib/route-preload';
+import { JournalChip } from '@/components/journal/JournalChip';
 // The journey is heavy and opened rarely, so its code downloads only when needed:
 // on hover/focus of the card that opens it, or on the click itself.
 const loadJourney = () => import('@/components/IdentityJourneyMap');
@@ -620,6 +621,7 @@ export default function Dashboard() {
                       <Moon className="h-3.5 w-3.5" />
                       {isSleepPrepActive ? 'Sleep Prep' : <span className="tabular-nums">Sleep Prep in {sleepCountdown}</span>}
                     </button>
+                    <JournalChip />
                     <button onClick={() => navigate('/writing')} className="hero-chip" style={{ color: '#fbbf24' }}>
                       <PenLine className="h-3.5 w-3.5" />
                       Writing

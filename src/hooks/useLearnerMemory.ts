@@ -9,7 +9,7 @@ export const NOTES_PER_MERGE = 10;
 
 export interface LearnerNote {
   id: string;
-  source: 'sentence' | 'writing';
+  source: 'sentence' | 'writing' | 'journal';
   word: string | null;
   note: string;
   compacted: boolean;

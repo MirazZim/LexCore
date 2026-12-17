@@ -1,0 +1,173 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { Settings2 } from 'lucide-react';
+import { AppLayout } from '@/components/AppLayout';
+import { NIGHT, NIGHT_STYLES } from '@/components/journal/NightTheme';
+import { JournalSetup } from '@/components/journal/JournalSetup';
+import { SettingsSheet } from '@/components/journal/SettingsSheet';
+import { LockedTonight } from '@/components/journal/LockedTonight';
+import { MoonStreak } from '@/components/journal/MoonStreak';
+import { NightRitual } from '@/components/journal/NightRitual';
+import { PagesTab, PageView } from '@/components/journal/PagesTab';
+import {
+  JOURNAL_DEFAULTS, useJournalDates, useJournalEntry, useJournalSettings, useLastNightEntry,
+} from '@/hooks/useJournal';
+import { addDays, nightWindow } from '@/lib/journal/time';
+import { journalStreak } from '@/lib/journal/streak';
+
+const TABS = [
+  { id: 'tonight', label: 'Tonight' },
+  { id: 'pages', label: 'Pages' },
+] as const;
+type Tab = (typeof TABS)[number]['id'];
+
+const openEarlyKey = (date: string) => `lexcore.journal.openEarly.${date}`;
+
+/** Re-render every 30 s so the page opens on time without a refresh. */
+function useNow(ms = 30000) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), ms);
+    return () => clearInterval(id);
+  }, [ms]);
+  return now;
+}
+
+export default function JournalPage() {
+  const [params, setParams] = useSearchParams();
+  const tab: Tab = params.get('tab') === 'pages' ? 'pages' : 'tonight';
+  const setTab = (t: Tab) => setParams(t === 'tonight' ? {} : { tab: t }, { replace: true });
+
+  const now = useNow();
+  const { data: settings, isLoading: settingsLoading } = useJournalSettings();
+  const bedtime = settings?.bedtime ?? JOURNAL_DEFAULTS.bedtime;
+  const before = settings?.opens_before_min ?? JOURNAL_DEFAULTS.opens_before_min;
+  const w = nightWindow(now, bedtime, before);
+  const today = w.journalDate;
+
+  const { data: dates = [] } = useJournalDates();
+  const { data: tonight, isLoading: tonightLoading } = useJournalEntry(today);
+  const { data: lastEntry, isLoading: lastLoading } = useLastNightEntry(today);
+  const streak = useMemo(() => journalStreak(dates.map(d => d.journal_date), today), [dates, today]);
+  const recentlyOffered = useMemo(
+    () => dates.filter(d => d.journal_date >= addDays(today, -3) && d.journal_date < today).flatMap(d => d.words_offered ?? []),
+    [dates, today],
+  );
+
+  const [openEarly, setOpenEarly] = useState(false);
+  useEffect(() => {
+    try { setOpenEarly(localStorage.getItem(openEarlyKey(today)) === '1'); } catch { /* ignore */ }
+  }, [today]);
+  const [ritualOpen, setRitualOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [readTonight, setReadTonight] = useState(false);
+
+  const isOpen = w.isOpen || openEarly;
+  const nightLook = isOpen;
+
+  const openEarlyNow = () => {
+    try { localStorage.setItem(openEarlyKey(today), '1'); } catch { /* ignore */ }
+    setOpenEarly(true);
+    setRitualOpen(true);
+  };
+
+  const loading = settingsLoading || tonightLoading || lastLoading;
+
+  return (
+    <AppLayout>
+      <style>{NIGHT_STYLES}</style>
+      <div className="min-h-[calc(100vh-6rem)] -mt-24 pt-24 transition-colors duration-700" style={{ background: nightLook ? NIGHT.bg : undefined }}>
+        <div className="max-w-2xl mx-auto px-4 pt-6 pb-16">
+          <div className="flex items-end justify-between gap-4">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-[0.3em]" style={{ color: NIGHT.accent }}>Night Journal</p>
+              <h1 className="mt-2 text-3xl font-bold tracking-tight" style={{ color: NIGHT.text, fontFamily: "'Space Grotesk', sans-serif" }}>
+                {!settings && !loading ? 'Ten quiet minutes before sleep' : tab === 'tonight' ? 'Tonight' : 'Your pages'}
+              </h1>
+            </div>
+            {settings && (
+              <button type="button" aria-label="Journal settings" onClick={() => setSettingsOpen(true)}
+                className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ color: NIGHT.muted, background: 'rgba(255,255,255,0.04)' }}>
+                <Settings2 className="w-5 h-5" />
+              </button>
+            )}
+          </div>
+
+          {settings && (
+            <div className="mt-6 inline-flex p-1 rounded-2xl" style={{ background: 'rgba(255,255,255,0.04)' }}>
+              {TABS.map(t => (
+                <button key={t.id} type="button" onClick={() => setTab(t.id)}
+                  className="h-9 px-4 text-sm font-medium rounded-xl transition-colors"
+                  style={tab === t.id ? { background: NIGHT.accent, color: '#1c1917' } : { color: NIGHT.muted }}>
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="mt-8 space-y-5">
+            {loading ? (
+              <p className="text-sm" style={{ color: NIGHT.faint }}>Loading…</p>
+            ) : !settings ? (
+              <JournalSetup settings={null} />
+            ) : tab === 'pages' ? (
+              <PagesTab />
+            ) : tonight && readTonight ? (
+              <PageView id={tonight.id} onBack={() => setReadTonight(false)} />
+            ) : tonight ? (
+              <>
+                <div className="nj-card p-6 sm:p-8">
+                  <p className="text-sm" style={{ color: NIGHT.accent }}>Tonight's page is written ✓</p>
+                  {tonight.is_private ? (
+                    <p className="mt-4 text-lg" style={{ color: NIGHT.text, fontFamily: 'ui-serif, Georgia, serif' }}>Saved just for you. Good night.</p>
+                  ) : tonight.ai_reply ? (
+                    <>
+                      <p className="mt-4 text-lg leading-relaxed" style={{ color: NIGHT.text, fontFamily: 'ui-serif, Georgia, serif' }}>{tonight.ai_reply}</p>
+                      {tonight.sleep_on && (
+                        <p className="mt-4 text-sm" style={{ color: NIGHT.muted }}><span style={{ color: NIGHT.accent }}>Sleep on this:</span> {tonight.sleep_on}</p>
+                      )}
+                    </>
+                  ) : (
+                    <p className="mt-4" style={{ color: NIGHT.muted }}>Saved. Your goodnight note will be here in the morning.</p>
+                  )}
+                  <button type="button" className="nj-link mt-6" onClick={() => setReadTonight(true)}>Read tonight's page</button>
+                </div>
+                <MoonStreak s={streak} />
+              </>
+            ) : isOpen ? (
+              <>
+                <div className="nj-card p-6 sm:p-8 text-center">
+                  <p className="text-xl font-semibold" style={{ color: NIGHT.text, fontFamily: "'Space Grotesk', sans-serif" }}>
+                    {streak.freshStart ? `Chapter ${streak.chapter} begins tonight.` : "Tonight's page is open"}
+                  </p>
+                  <p className="text-sm mt-2" style={{ color: NIGHT.faint }}>About 10 quiet minutes.</p>
+                  <button type="button" className="nj-btn mt-6" onClick={() => setRitualOpen(true)}>Open tonight's page</button>
+                </div>
+                <MoonStreak s={streak} />
+              </>
+            ) : (
+              <>
+                <LockedTonight window={w} ifThenPlan={settings.if_then_plan} onOpenEarly={openEarlyNow} />
+                <MoonStreak s={streak} />
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Stays mounted after saving, so the goodnight reply can show */}
+      {settings && ritualOpen && (
+        <NightRitual
+          journalDate={today}
+          window={w}
+          settings={settings}
+          nightsWritten={streak.nightsWritten}
+          recentlyOffered={recentlyOffered}
+          lastEntry={lastEntry ?? null}
+          onClose={() => setRitualOpen(false)}
+        />
+      )}
+      <SettingsSheet open={settingsOpen} onOpenChange={setSettingsOpen} settings={settings ?? null} />
+    </AppLayout>
+  );
+}

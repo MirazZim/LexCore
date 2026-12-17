@@ -9,7 +9,7 @@
 
 import type { Slice } from './learner.ts';
 
-type Spec =
+export type Spec =
   | { kind: 'string'; max: number; optional?: boolean }
   | { kind: 'enum'; values: readonly string[]; optional?: boolean }
   | { kind: 'list'; maxItems: number; maxLength: number; optional?: boolean }
@@ -34,7 +34,7 @@ export interface TaskDef {
   learnerUse?: string;
   user: (p: Params, seed: string) => string;
   // The reply carries a learner_note to remember, from this source
-  note?: 'sentence' | 'writing';
+  note?: 'sentence' | 'writing' | 'journal';
   // The reply is a list of candidate words; the server picks one the learner doesn't know
   candidates?: boolean;
 }
@@ -52,7 +52,7 @@ const styleGuide: Record<Style, string> = {
 // The model is also forced into JSON mode; this line is a second guarantee.
 const JSON_ONLY = 'Always respond with valid JSON only — no markdown, no backticks, no extra text.';
 
-const LEARNER_NOTE_RULE = `"learner_note" — one line (≤ 20 words) recording a pattern in this learner's English worth remembering for future sessions, quoting the evidence (e.g. "Drops articles before institutions: 'government must invest'"). Use null when this attempt shows nothing new or notable. Never praise, never restate the score.`;
+export const LEARNER_NOTE_RULE = `"learner_note" — one line (≤ 20 words) recording a pattern in this learner's English worth remembering for future sessions, quoting the evidence (e.g. "Drops articles before institutions: 'government must invest'"). Use null when this attempt shows nothing new or notable. Never praise, never restate the score.`;
 
 const str = (p: Params, k: string) => (typeof p[k] === 'string' ? (p[k] as string) : '');
 const list = (p: Params, k: string) => (Array.isArray(p[k]) ? (p[k] as string[]) : []);
@@ -829,7 +829,7 @@ Write the lessons. Return JSON only.`,
 
 // Checks the client's params against the task's spec. Returns the cleaned
 // params, or an error message naming the first bad field.
-export function validateParams(def: TaskDef, raw: unknown): { params: Params } | { error: string } {
+export function validateParams(def: Pick<TaskDef, 'params'>, raw: unknown): { params: Params } | { error: string } {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { error: 'params must be an object' };
   const input = raw as Record<string, unknown>;
   const params: Params = {};

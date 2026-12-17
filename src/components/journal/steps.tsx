@@ -1,0 +1,366 @@
+// The screens of the night ritual. Presentational: NightRitual owns the draft.
+
+import { useEffect, useState, type ReactNode } from 'react';
+import { motion } from 'framer-motion';
+import { Archive, Lock, Moon, Shuffle } from 'lucide-react';
+import { NIGHT } from './NightTheme';
+import { MOOD_FACES, feelingsFor, isVaguePlan, type Feeling, type GratitudeStyle } from '@/lib/journal/content';
+import { countWords } from '@/lib/journal/text-stats';
+import type { PlanItem } from '@/lib/journal/types';
+import type { Word } from '@/lib/types';
+
+export const fade = {
+  initial: { opacity: 0, y: 8 },
+  animate: { opacity: 1, y: 0 },
+  exit: { opacity: 0 },
+  transition: { duration: 0.6, ease: 'easeOut' },
+} as const;
+
+export function StepShell({ title, hint, children, footer }: { title: ReactNode; hint?: ReactNode; children: ReactNode; footer?: ReactNode }) {
+  return (
+    <motion.div {...fade} className="w-full max-w-[640px] mx-auto px-5 py-10 sm:py-16">
+      <h2 className="text-2xl sm:text-[28px] leading-snug" style={{ color: NIGHT.text, fontFamily: "ui-serif, Georgia, serif" }}>{title}</h2>
+      {hint && <p className="text-sm mt-2" style={{ color: NIGHT.faint }}>{hint}</p>}
+      <div className="mt-8">{children}</div>
+      {footer && <div className="mt-10 flex flex-wrap items-center gap-4">{footer}</div>}
+    </motion.div>
+  );
+}
+
+// --- 1. Arrive ----------------------------------------------------------------
+
+export function ArriveStep({ late, showSleepPrepTip, ifThenPlan, onBegin, onFullPage, onSleepPrep }: {
+  late: boolean;
+  showSleepPrepTip: boolean;
+  ifThenPlan: string | null;
+  onBegin: () => void;
+  onFullPage: () => void;
+  onSleepPrep: () => void;
+}) {
+  return (
+    <motion.div {...fade} className="min-h-[80vh] flex flex-col items-center justify-center text-center px-6">
+      <motion.div
+        className="nj-motion rounded-full flex items-center justify-center"
+        style={{ width: 120, height: 120, background: NIGHT.accentSoft, boxShadow: '0 0 60px rgba(245,201,122,0.12)' }}
+        animate={{ scale: [1, 1.3, 1] }}
+        transition={{ duration: 8, ease: 'easeInOut' }}
+      >
+        <Moon className="w-10 h-10" style={{ color: NIGHT.accent }} />
+      </motion.div>
+      <p className="mt-8 text-lg" style={{ color: NIGHT.text, fontFamily: 'ui-serif, Georgia, serif' }}>Breathe in… and out.</p>
+      {late && <p className="mt-3 text-sm" style={{ color: NIGHT.muted }}>It's late. Let's keep tonight short.</p>}
+      {ifThenPlan && !late && <p className="mt-3 text-sm italic" style={{ color: NIGHT.faint }}>{ifThenPlan}</p>}
+      <button type="button" className="nj-btn mt-10" onClick={onBegin}>Begin</button>
+      {late && <button type="button" className="nj-link mt-4" onClick={onFullPage}>Write the full page anyway</button>}
+      {showSleepPrepTip && (
+        <button type="button" className="nj-link mt-6 text-xs" onClick={onSleepPrep}>
+          Tip: do Sleep Prep first, then use those words here.
+        </button>
+      )}
+    </motion.div>
+  );
+}
+
+// --- 2. Feeling ---------------------------------------------------------------
+
+export function FeelingStep({ mood, feeling, nightsWritten, onMood, onFeeling, onNext }: {
+  mood: number | null;
+  feeling: string | null;
+  nightsWritten: number;
+  onMood: (m: number) => void;
+  onFeeling: (f: string | null) => void;
+  onNext: () => void;
+}) {
+  const [showAll, setShowAll] = useState(false);
+  const words: Feeling[] = mood ? feelingsFor(mood, nightsWritten, showAll) : [];
+  const picked = words.find(w => w.word === feeling) ?? (feeling ? feelingsFor(mood ?? 3, nightsWritten, true).find(w => w.word === feeling) : undefined);
+
+  return (
+    <StepShell title="How was today?" hint="Tap a face, then pick the word that fits best."
+      footer={<>
+        <button type="button" className="nj-btn" disabled={!mood} onClick={onNext}>Continue</button>
+        {mood && !feeling && <button type="button" className="nj-link" onClick={onNext}>Skip the word</button>}
+      </>}>
+      <div className="flex justify-between max-w-sm">
+        {MOOD_FACES.map((face, i) => (
+          <button key={face} type="button" aria-label={`Mood ${i + 1} of 5`}
+            onClick={() => { onMood(i + 1); onFeeling(null); }}
+            className="text-4xl rounded-2xl p-2 transition-all"
+            style={{ opacity: mood && mood !== i + 1 ? 0.35 : 1, background: mood === i + 1 ? NIGHT.accentSoft : 'transparent' }}>
+            {face}
+          </button>
+        ))}
+      </div>
+      {mood && (
+        <motion.div {...fade} className="mt-8">
+          <div className="flex flex-wrap gap-2">
+            {words.map(w => (
+              <button key={w.word} type="button" className="nj-chip" data-on={feeling === w.word}
+                onClick={() => onFeeling(feeling === w.word ? null : w.word)}>
+                {w.word}
+              </button>
+            ))}
+            <button type="button" className="nj-link ml-1" onClick={() => setShowAll(v => !v)}>
+              {showAll ? 'Fewer words' : 'More words'}
+            </button>
+          </div>
+          {picked && (
+            <p className="mt-4 text-sm" style={{ color: NIGHT.muted }}>
+              <span style={{ color: NIGHT.accent }}>{picked.word}</span>: {picked.meaning}
+            </p>
+          )}
+        </motion.div>
+      )}
+    </StepShell>
+  );
+}
+
+// --- 3. Yesterday ---------------------------------------------------------------
+
+export function YesterdayStep({ plan, onMark, onNext }: {
+  plan: PlanItem[];
+  onMark: (index: number, done: boolean) => void;
+  onNext: () => void;
+}) {
+  return (
+    <StepShell title="Last night you planned:" hint="Did you do them?"
+      footer={<button type="button" className="nj-btn" onClick={onNext}>Continue</button>}>
+      <div className="space-y-3">
+        {plan.map((p, i) => (
+          <div key={i} className="nj-card px-4 py-3 flex items-center gap-3 flex-wrap">
+            <p className="flex-1 min-w-[10rem]" style={{ color: NIGHT.text }}>{p.text}</p>
+            <button type="button" className="nj-chip" data-on={p.done === true} onClick={() => onMark(i, true)}>Done</button>
+            <button type="button" className="nj-chip" data-on={p.done === false} onClick={() => onMark(i, false)}>Not today</button>
+          </div>
+        ))}
+      </div>
+    </StepShell>
+  );
+}
+
+// --- 4. Write -------------------------------------------------------------------
+
+export function WriteStep({
+  question, freeWrite, canShuffle, body, words, isPrivate, startedAt,
+  onShuffle, onFreeWrite, onBody, onPrivate, onNext,
+}: {
+  question: string | null;
+  freeWrite: boolean;
+  canShuffle: boolean;
+  body: string;
+  words: Word[];
+  isPrivate: boolean;
+  startedAt: number;
+  onShuffle: () => void;
+  onFreeWrite: (v: boolean) => void;
+  onBody: (v: string) => void;
+  onPrivate: (v: boolean) => void;
+  onNext: () => void;
+}) {
+  const [openWord, setOpenWord] = useState<string | null>(null);
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 15000);
+    return () => clearInterval(id);
+  }, []);
+  const minutes = Math.floor((now - startedAt) / 60000);
+  const count = countWords(body);
+  const shownWord = words.find(w => w.id === openWord);
+
+  return (
+    <motion.div {...fade} className="w-full max-w-[640px] mx-auto px-5 py-10 sm:py-14">
+      {!freeWrite && question ? (
+        <div>
+          <h2 className="text-2xl leading-snug" style={{ color: NIGHT.text, fontFamily: 'ui-serif, Georgia, serif' }}>{question}</h2>
+          <div className="flex gap-4 mt-3">
+            {canShuffle && (
+              <button type="button" className="nj-link inline-flex items-center gap-1" onClick={onShuffle}>
+                <Shuffle className="w-3.5 h-3.5" /> Another question
+              </button>
+            )}
+            <button type="button" className="nj-link" onClick={() => onFreeWrite(true)}>Write freely</button>
+          </div>
+        </div>
+      ) : (
+        <button type="button" className="nj-link" onClick={() => onFreeWrite(false)}>Show a question</button>
+      )}
+
+      {words.length > 0 && (
+        <div className="mt-8">
+          <p className="text-xs mb-2" style={{ color: NIGHT.faint }}>Tonight's words. Use one if it fits.</p>
+          <div className="flex flex-wrap gap-2">
+            {words.map(w => (
+              <button key={w.id} type="button" className="nj-chip" data-on={openWord === w.id}
+                onClick={() => setOpenWord(openWord === w.id ? null : w.id)}>{w.word}</button>
+            ))}
+          </div>
+          {shownWord && <p className="text-sm mt-3" style={{ color: NIGHT.muted }}>{shownWord.definition}</p>}
+        </div>
+      )}
+
+      <textarea
+        className="nj-writing mt-8 min-h-[45vh]"
+        value={body}
+        onChange={e => onBody(e.target.value.slice(0, 10000))}
+        placeholder="Start with one sentence about today."
+        spellCheck={false}
+        autoCorrect="off"
+        autoComplete="off"
+        autoFocus
+      />
+
+      <p className="text-xs mt-4" style={{ color: NIGHT.faint }}>
+        Stuck on a word? Write it in Bangla inside [brackets]. You'll get the English word in the morning.
+      </p>
+
+      <div className="mt-8 flex flex-wrap items-center gap-4">
+        <button type="button" className="nj-btn" disabled={count < 3} onClick={onNext}>Continue</button>
+        <label className="inline-flex items-center gap-2 text-sm cursor-pointer" style={{ color: NIGHT.muted }}>
+          <input type="checkbox" checked={isPrivate} onChange={e => onPrivate(e.target.checked)} />
+          <Lock className="w-3.5 h-3.5" /> Just for me (the AI won't read this page).
+        </label>
+      </div>
+      <p className="text-xs mt-4 tabular-nums" style={{ color: NIGHT.faint }}>
+        {count} word{count === 1 ? '' : 's'} · {minutes} min
+        {minutes >= 7 && ' · You can wrap up whenever you\'re ready.'}
+      </p>
+    </motion.div>
+  );
+}
+
+// --- 5. Park --------------------------------------------------------------------
+
+function ListInputs({ items, max, maxLength, placeholder, onChange, nudge }: {
+  items: string[];
+  max: number;
+  maxLength: number;
+  placeholder: string;
+  onChange: (items: string[]) => void;
+  nudge?: (text: string) => string | null;
+}) {
+  const rows = items.length < max && (items.length === 0 || items[items.length - 1].trim()) ? [...items, ''] : items;
+  return (
+    <div className="space-y-2">
+      {rows.map((v, i) => {
+        const hint = nudge && v.trim() ? nudge(v) : null;
+        return (
+          <div key={i}>
+            <input className="nj-input" value={v} maxLength={maxLength} placeholder={placeholder}
+              onChange={e => {
+                // Empty rows are dropped when the page is saved
+                const next = [...rows];
+                next[i] = e.target.value;
+                onChange(next);
+              }} />
+            {hint && <p className="text-xs mt-1 ml-1" style={{ color: NIGHT.faint }}>{hint}</p>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function ParkStep({ worries, plan, onWorries, onPlan, onNext }: {
+  worries: string[];
+  plan: string[];
+  onWorries: (w: string[]) => void;
+  onPlan: (p: string[]) => void;
+  onNext: () => void;
+}) {
+  const [boxClosed, setBoxClosed] = useState(false);
+  return (
+    <StepShell
+      title={boxClosed ? "Tomorrow's plan" : 'Anything still on your mind?'}
+      hint={boxClosed
+        ? 'Up to 3. Make each one specific: when, where, or how.'
+        : "Put it in the box. It'll be here tomorrow."}
+      footer={boxClosed
+        ? <button type="button" className="nj-btn" onClick={onNext}>Continue</button>
+        : <>
+            <button type="button" className="nj-btn" onClick={() => setBoxClosed(true)}>
+              <Archive className="w-4 h-4" /> {worries.some(w => w.trim()) ? 'Close the box' : 'Nothing tonight'}
+            </button>
+          </>}>
+      {!boxClosed ? (
+        <ListInputs items={worries} max={5} maxLength={140} placeholder="A worry…" onChange={onWorries} />
+      ) : (
+        <>
+          {worries.some(w => w.trim()) && (
+            <motion.div {...fade} className="flex items-center gap-2 mb-6 text-sm" style={{ color: NIGHT.faint }}>
+              <motion.span className="nj-motion" initial={{ scaleY: 1.4 }} animate={{ scaleY: 1 }} transition={{ duration: 0.6 }}>
+                <Archive className="w-4 h-4" />
+              </motion.span>
+              Your worries are in the box for tonight.
+            </motion.div>
+          )}
+          <ListInputs items={plan} max={3} maxLength={120} placeholder="e.g. Call Rahim at 10 about the job"
+            onChange={onPlan} nudge={t => (isVaguePlan(t) ? 'Make it specific: when, where, or how?' : null)} />
+        </>
+      )}
+    </StepShell>
+  );
+}
+
+// --- 6. Good things -------------------------------------------------------------
+
+export function GoodThingsStep({ style, items, why, onItems, onWhy, onNext }: {
+  style: GratitudeStyle;
+  items: string[];
+  why: string;
+  onItems: (v: string[]) => void;
+  onWhy: (v: string) => void;
+  onNext: () => void;
+}) {
+  const filled = Array.from({ length: style.count }, (_, i) => items[i] ?? '');
+  return (
+    <StepShell title={style.prompt}
+      footer={<button type="button" className="nj-btn" disabled={!filled[0].trim()} onClick={onNext}>Goodnight</button>}>
+      <div className="space-y-2">
+        {filled.map((v, i) => (
+          <input key={i} className="nj-input" value={v} maxLength={200}
+            placeholder={style.count === 1 ? 'Write it here…' : `${i + 1}.`}
+            onChange={e => { const next = [...filled]; next[i] = e.target.value; onItems(next); }} />
+        ))}
+      </div>
+      {filled[0].trim() && (
+        <motion.div {...fade} className="mt-6">
+          <p className="text-sm mb-2" style={{ color: NIGHT.muted }}>{style.why}</p>
+          <input className="nj-input" value={why} maxLength={240} onChange={e => onWhy(e.target.value)} />
+        </motion.div>
+      )}
+    </StepShell>
+  );
+}
+
+// --- Short night ----------------------------------------------------------------
+
+export function QuickStep({ body, good, plan, isPrivate, onBody, onGood, onPlan, onPrivate, onNext }: {
+  body: string;
+  good: string;
+  plan: string[];
+  isPrivate: boolean;
+  onBody: (v: string) => void;
+  onGood: (v: string) => void;
+  onPlan: (v: string[]) => void;
+  onPrivate: (v: boolean) => void;
+  onNext: () => void;
+}) {
+  return (
+    <StepShell title="Today in three lines"
+      footer={<>
+        <button type="button" className="nj-btn" disabled={countWords(body) < 3} onClick={onNext}>Goodnight</button>
+        <label className="inline-flex items-center gap-2 text-sm cursor-pointer" style={{ color: NIGHT.muted }}>
+          <input type="checkbox" checked={isPrivate} onChange={e => onPrivate(e.target.checked)} />
+          <Lock className="w-3.5 h-3.5" /> Just for me
+        </label>
+      </>}>
+      <textarea className="nj-writing" rows={3} value={body} autoFocus spellCheck={false} autoCorrect="off"
+        placeholder="What happened, how you feel…" onChange={e => onBody(e.target.value.slice(0, 3000))} />
+      <p className="text-sm mt-8 mb-2" style={{ color: NIGHT.muted }}>One good thing from today</p>
+      <input className="nj-input" value={good} maxLength={200} onChange={e => onGood(e.target.value)} />
+      <p className="text-sm mt-8 mb-2" style={{ color: NIGHT.muted }}>Tomorrow's plan (up to 3)</p>
+      <ListInputs items={plan} max={3} maxLength={120} placeholder="e.g. Study 30 minutes after lunch" onChange={onPlan}
+        nudge={t => (isVaguePlan(t) ? 'Make it specific: when, where, or how?' : null)} />
+    </StepShell>
+  );
+}

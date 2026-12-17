@@ -1,0 +1,350 @@
+// Tonight's page: Arrive → Feeling → Yesterday → Write → Park → Good things →
+// Goodnight (or the short version late at night). The order is deliberate —
+// see docs/NIGHT_JOURNAL_PLAN.md §1.1. The draft autosaves on this device and
+// the page is saved before the AI is asked for anything.
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
+import { X } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { NIGHT, NIGHT_STYLES } from './NightTheme';
+import { ArriveStep, FeelingStep, GoodThingsStep, ParkStep, QuickStep, WriteStep, YesterdayStep, fade } from './steps';
+import { useSaveNightEntry, useUpdateEntry, type NewEntry } from '@/hooks/useJournal';
+import { useWords, useWordStats } from '@/hooks/useWords';
+import { gratitudeStyleFor, GRATITUDE_STYLES, pickQuestion, type QuestionSource } from '@/lib/journal/content';
+import { pickTonightsWords } from '@/lib/journal/words';
+import { textStats } from '@/lib/journal/text-stats';
+import { addDays, isLate, type NightWindow } from '@/lib/journal/time';
+import { journalReply } from '@/lib/journal/api';
+import type { JournalEntry, JournalSettings, PlanItem, ReplyResult } from '@/lib/journal/types';
+
+type Step = 'arrive' | 'feeling' | 'yesterday' | 'write' | 'park' | 'good' | 'quick' | 'goodnight';
+
+interface Draft {
+  step: Step;
+  kind: 'night' | 'short';
+  mood: number | null;
+  feeling: string | null;
+  shuffle: number;
+  freeWrite: boolean;
+  body: string;
+  worries: string[];
+  plan: string[];
+  goodThings: string[];
+  why: string;
+  isPrivate: boolean;
+  wordIds: string[] | null;     // null until tonight's words are picked
+  startedAt: string;
+  writeStartedAt: number | null;
+}
+
+const draftKey = (date: string) => `lexcore.journal.draft.v1.${date}`;
+
+function loadDraft(date: string): Draft | null {
+  try {
+    const d = JSON.parse(localStorage.getItem(draftKey(date)) ?? 'null');
+    return d && typeof d.step === 'string' ? d as Draft : null;
+  } catch {
+    return null;
+  }
+}
+
+function playChime() {
+  try {
+    const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const ctx = new Ctx();
+    [523.25, 659.25].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      const t = ctx.currentTime + i * 0.35;
+      gain.gain.setValueAtTime(0, t);
+      gain.gain.linearRampToValueAtTime(0.06, t + 0.05);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 1.6);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 1.7);
+    });
+    setTimeout(() => ctx.close(), 2500);
+  } catch { /* no sound available */ }
+}
+
+export function NightRitual({ journalDate, window: w, settings, nightsWritten, recentlyOffered, lastEntry, onClose }: {
+  journalDate: string;
+  window: NightWindow;
+  settings: JournalSettings;
+  nightsWritten: number;
+  recentlyOffered: string[];
+  lastEntry: JournalEntry | null;
+  onClose: () => void;
+}) {
+  const navigate = useNavigate();
+  const late = isLate(w);
+  const [draft, setDraft] = useState<Draft>(() => loadDraft(journalDate) ?? {
+    step: 'arrive', kind: late ? 'short' : 'night', mood: null, feeling: null, shuffle: 0, freeWrite: false,
+    body: '', worries: [], plan: [], goodThings: [], why: '', isPrivate: false, wordIds: null,
+    startedAt: new Date().toISOString(), writeStartedAt: null,
+  });
+  const set = (patch: Partial<Draft>) => setDraft(d => ({ ...d, ...patch }));
+
+  // Autosave on this device so nothing is lost if the page closes
+  useEffect(() => {
+    if (draft.step === 'goodnight') return;
+    const id = setTimeout(() => {
+      try { localStorage.setItem(draftKey(journalDate), JSON.stringify(draft)); } catch { /* storage full */ }
+    }, 800);
+    return () => clearTimeout(id);
+  }, [draft, journalDate]);
+
+  // Tonight's library words — picked once, then kept with the draft
+  const { data: words = [] } = useWords();
+  const { data: stats = [], isLoading: statsLoading } = useWordStats();
+  useEffect(() => {
+    if (draft.wordIds !== null || statsLoading) return;
+    set({ wordIds: pickTonightsWords(words, stats, recentlyOffered, new Date()).map(x => x.id) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [statsLoading, words, stats]);
+  const tonightsWords = useMemo(
+    () => (draft.wordIds ?? []).map(id => words.find(x => x.id === id)).filter((x): x is NonNullable<typeof x> => !!x),
+    [draft.wordIds, words],
+  );
+
+  // Yesterday's plan: only from a page in the last two nights, items not yet ticked
+  const update = useUpdateEntry();
+  const [lastPlan, setLastPlan] = useState<PlanItem[]>(() => lastEntry?.tomorrow_plan ?? []);
+  const lastIsRecent = !!lastEntry && lastEntry.journal_date >= addDays(journalDate, -2);
+  const hasYesterday = useRef(lastIsRecent && lastPlan.some(p => p.done === null)).current;
+  const markPlan = (i: number, done: boolean) => {
+    const next = lastPlan.map((p, j) => (j === i ? { ...p, done } : p));
+    setLastPlan(next);
+    if (lastEntry) update.mutate({ id: lastEntry.id, fields: { tomorrow_plan: next } });
+  };
+
+  const style = gratitudeStyleFor(journalDate);
+  const q = pickQuestion(journalDate, draft.mood, { lastNextQuestion: null, shuffle: draft.shuffle });
+  const question: { text: string; source: QuestionSource } | null = draft.freeWrite ? null : q;
+
+  const go = (step: Step) => {
+    set({ step, ...(step === 'write' && !draft.writeStartedAt ? { writeStartedAt: Date.now() } : {}) });
+    window.scrollTo({ top: 0 });
+  };
+  const afterFeeling = () => {
+    if (draft.kind === 'short') go('quick');
+    else go(hasYesterday ? 'yesterday' : 'write');
+  };
+
+  const begin = () => {
+    if (settings.sound_on) playChime();
+    go('feeling');
+  };
+
+  return (
+    <div className="fixed inset-0 z-[60] overflow-y-auto" style={{ background: NIGHT.bg }}>
+      <style>{NIGHT_STYLES}</style>
+      {draft.step !== 'goodnight' && (
+        <button type="button" aria-label="Close for now (your draft is kept)" onClick={onClose}
+          className="fixed top-4 right-4 z-10 w-10 h-10 rounded-full flex items-center justify-center"
+          style={{ color: NIGHT.faint, background: 'rgba(255,255,255,0.03)' }}>
+          <X className="w-5 h-5" />
+        </button>
+      )}
+      <AnimatePresence mode="wait">
+        <motion.div key={draft.step} {...fade}>
+          {draft.step === 'arrive' && (
+            <ArriveStep
+              late={draft.kind === 'short' && late}
+              showSleepPrepTip={(() => { const h = new Date().getHours(); return h >= 20 || h < 3; })()}
+              ifThenPlan={settings.if_then_plan}
+              onBegin={begin}
+              onFullPage={() => { set({ kind: 'night' }); begin(); }}
+              onSleepPrep={() => navigate('/review?mode=sleep_prep')}
+            />
+          )}
+          {draft.step === 'feeling' && (
+            <FeelingStep mood={draft.mood} feeling={draft.feeling} nightsWritten={nightsWritten}
+              onMood={m => set({ mood: m })} onFeeling={f => set({ feeling: f })} onNext={afterFeeling} />
+          )}
+          {draft.step === 'yesterday' && (
+            <YesterdayStep plan={lastPlan} onMark={markPlan} onNext={() => go('write')} />
+          )}
+          {draft.step === 'write' && (
+            <WriteStep
+              question={question?.text ?? null}
+              freeWrite={draft.freeWrite}
+              canShuffle={draft.shuffle < 2}
+              body={draft.body}
+              words={tonightsWords}
+              isPrivate={draft.isPrivate}
+              startedAt={draft.writeStartedAt ?? Date.now()}
+              onShuffle={() => set({ shuffle: draft.shuffle + 1 })}
+              onFreeWrite={v => set({ freeWrite: v })}
+              onBody={v => set({ body: v })}
+              onPrivate={v => set({ isPrivate: v })}
+              onNext={() => go('park')}
+            />
+          )}
+          {draft.step === 'park' && (
+            <ParkStep worries={draft.worries} plan={draft.plan}
+              onWorries={v => set({ worries: v })} onPlan={v => set({ plan: v })} onNext={() => go('good')} />
+          )}
+          {draft.step === 'good' && (
+            <GoodThingsStep style={style} items={draft.goodThings} why={draft.why}
+              onItems={v => set({ goodThings: v })} onWhy={v => set({ why: v })} onNext={() => go('goodnight')} />
+          )}
+          {draft.step === 'quick' && (
+            <QuickStep body={draft.body} good={draft.goodThings[0] ?? ''} plan={draft.plan} isPrivate={draft.isPrivate}
+              onBody={v => set({ body: v })} onGood={v => set({ goodThings: [v] })} onPlan={v => set({ plan: v })}
+              onPrivate={v => set({ isPrivate: v })} onNext={() => go('goodnight')} />
+          )}
+          {draft.step === 'goodnight' && (
+            <Goodnight
+              journalDate={journalDate}
+              draft={draft}
+              question={draft.kind === 'night' ? question?.text ?? null : null}
+              wordsOffered={tonightsWords.map(x => x.word)}
+              gratitudeStyle={draft.kind === 'night' ? style.key : null}
+              onBack={() => go(draft.kind === 'short' ? 'quick' : 'good')}
+              onDone={() => { try { localStorage.removeItem(draftKey(journalDate)); } catch { /* ignore */ } }}
+              onClose={onClose}
+            />
+          )}
+        </motion.div>
+      </AnimatePresence>
+    </div>
+  );
+}
+
+// --- 7. Goodnight -----------------------------------------------------------------
+
+const CRISIS_TEXT = "I'm really glad you wrote this down. You don't have to carry it alone. Please talk to someone you trust tonight. If you might hurt yourself or you're in danger, call your local emergency number or a crisis line now. You can find one at findahelpline.com.";
+
+function Goodnight({ journalDate, draft, question, wordsOffered, gratitudeStyle, onBack, onDone, onClose }: {
+  journalDate: string;
+  draft: Draft;
+  question: string | null;
+  wordsOffered: string[];
+  gratitudeStyle: string | null;
+  onBack: () => void;
+  onDone: () => void;
+  onClose: () => void;
+}) {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const save = useSaveNightEntry();
+  const [phase, setPhase] = useState<'saving' | 'error' | 'waiting' | 'done'>('saving');
+  const [reply, setReply] = useState<ReplyResult | null>(null);
+  const [dim, setDim] = useState(false);
+  const started = useRef(false);
+
+  const run = () => {
+    setPhase('saving');
+    const stats = textStats(draft.body);
+    const clean = (xs: string[]) => xs.map(x => x.trim()).filter(Boolean);
+    const goods = clean(draft.goodThings);
+    const entry: NewEntry = {
+      journal_date: journalDate,
+      kind: draft.kind,
+      mood: draft.mood,
+      feeling: draft.feeling,
+      question,
+      body: draft.body.trim(),
+      good_things: goods.map((text, i) => (i === 0 && draft.why.trim() ? { text, why: draft.why.trim() } : { text })),
+      gratitude_style: gratitudeStyle ?? (draft.kind === 'short' ? null : GRATITUDE_STYLES.three.key),
+      tomorrow_plan: clean(draft.plan).slice(0, 3).map(text => ({ text, done: null })),
+      words_offered: wordsOffered,
+      is_private: draft.isPrivate,
+      word_count: stats.words,
+      text_stats: stats,
+      started_at: draft.startedAt,
+      finished_at: new Date().toISOString(),
+      ai_status: draft.isPrivate ? 'skipped' : 'pending',
+      coach_status: draft.isPrivate ? 'skipped' : 'none',
+    };
+    save.mutate({ entry, worries: clean(draft.worries).slice(0, 5) }, {
+      onSuccess: async saved => {
+        onDone();
+        if (draft.isPrivate) { setPhase('done'); return; }
+        setPhase('waiting');
+        const r = await journalReply(saved.id);
+        setReply(r);
+        setPhase('done');
+        queryClient.invalidateQueries({ queryKey: ['journal_entry'] });
+      },
+      onError: () => setPhase('error'),
+    });
+  };
+
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    run();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  if (dim) {
+    return (
+      <motion.button type="button" onClick={() => navigate('/')} className="fixed inset-0 w-full h-full flex flex-col items-center justify-center"
+        style={{ background: '#000' }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 1.2 }}>
+        <motion.div initial={{ opacity: 0.9 }} animate={{ opacity: 0.35 }} transition={{ delay: 2, duration: 3 }} className="text-center">
+          <div className="mx-auto w-10 h-10 rounded-full" style={{ background: NIGHT.accent, opacity: 0.7, boxShadow: '0 0 40px rgba(245,201,122,0.25)' }} />
+          <p className="mt-6 text-lg" style={{ color: NIGHT.muted, fontFamily: 'ui-serif, Georgia, serif' }}>Good night.</p>
+        </motion.div>
+      </motion.button>
+    );
+  }
+
+  return (
+    <motion.div {...fade} className="min-h-[85vh] flex flex-col items-center justify-center text-center px-6 max-w-[560px] mx-auto">
+      {phase === 'error' && (
+        <>
+          <p style={{ color: NIGHT.text }}>Couldn't save. Check your connection and try again.</p>
+          <p className="text-xs mt-2" style={{ color: NIGHT.faint }}>Your writing is kept on this device.</p>
+          <div className="flex gap-3 mt-6">
+            <button type="button" className="nj-btn" onClick={run}>Try again</button>
+            <button type="button" className="nj-btn-ghost" onClick={onBack}>Back</button>
+          </div>
+        </>
+      )}
+
+      {(phase === 'saving' || phase === 'waiting') && (
+        <motion.div className="nj-motion w-3 h-3 rounded-full" style={{ background: NIGHT.accent }}
+          animate={{ opacity: [0.2, 1, 0.2], scale: [1, 1.4, 1] }} transition={{ duration: 2.4, repeat: Infinity }} />
+      )}
+
+      {phase === 'done' && (
+        <>
+          {draft.isPrivate ? (
+            <p className="text-xl leading-relaxed" style={{ color: NIGHT.text, fontFamily: 'ui-serif, Georgia, serif' }}>
+              Saved just for you. Good night.
+            </p>
+          ) : reply?.status === 'done' && reply.safety === 'crisis' ? (
+            <div className="nj-card p-6 text-left">
+              <p className="leading-relaxed" style={{ color: NIGHT.text }}>{CRISIS_TEXT}</p>
+            </div>
+          ) : reply?.status === 'done' && reply.reply ? (
+            <>
+              <motion.p {...fade} className="text-xl leading-relaxed" style={{ color: NIGHT.text, fontFamily: 'ui-serif, Georgia, serif' }}>
+                {reply.reply}
+              </motion.p>
+              {reply.sleep_on && (
+                <p className="mt-8 text-sm" style={{ color: NIGHT.muted }}>
+                  <span style={{ color: NIGHT.accent }}>Sleep on this:</span> {reply.sleep_on}
+                </p>
+              )}
+            </>
+          ) : (
+            <p className="text-lg leading-relaxed" style={{ color: NIGHT.text, fontFamily: 'ui-serif, Georgia, serif' }}>
+              Saved. Your goodnight note will be here in the morning.
+            </p>
+          )}
+          <div className="flex gap-3 mt-12">
+            <button type="button" className="nj-btn" onClick={() => setDim(true)}>Good night</button>
+            <button type="button" className="nj-btn-ghost" onClick={onClose}>Stay here</button>
+          </div>
+        </>
+      )}
+    </motion.div>
+  );
+}

@@ -4,6 +4,7 @@ import { TASKS, assemblePrompt, pickNewWord, validateParams, type ThinkingLevel 
 import { knownWordSet, renderLearner } from './learner.ts'
 import { extractNote } from './memory.ts'
 import { loadLearnerRows, rememberNote } from './db.ts'
+import { handleJournalTask, isJournalTask } from './journal-handler.ts'
 
 const GEMINI_API_KEY = Deno.env.get('GEMINI_API_KEY')!
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
@@ -116,7 +117,28 @@ serve(async (req) => {
   // Only named tasks are accepted — prompts are built here, never taken from
   // the client, so the Gemini key can't be used for arbitrary requests.
   const body = await req.json().catch(() => null)
-  const def = typeof body?.task === 'string' ? TASKS[body.task] : undefined
+
+  // Night Journal tasks read and write journal rows themselves (still with the
+  // user's token, so row level security applies).
+  if (typeof body?.task === 'string' && isJournalTask(body.task)) {
+    const out = await handleJournalTask(body.task, body.params, {
+      db: supabase,
+      userId: user.id,
+      callModel: callGemini,
+      background: (job: Promise<unknown>) => {
+        const safe = job.catch(e => console.warn('[llm-proxy] journal background job failed', e))
+        if (typeof EdgeRuntime !== 'undefined') {
+          EdgeRuntime.waitUntil(safe)
+          return Promise.resolve()
+        }
+        return safe.then(() => {})
+      },
+    })
+    console.log('[llm-proxy]', body.task, { status: out.status, ms: Date.now() - started })
+    return json(out.body, out.status)
+  }
+
+  const def =typeof body?.task === 'string' ? TASKS[body.task] : undefined
   if (!def) return json({ error: { message: 'Bad request: unknown task' } }, 400)
 
   const checked = validateParams(def, body.params)

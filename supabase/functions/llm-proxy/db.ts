@@ -23,7 +23,7 @@ async function safe<T>(query: Result<T>, label: string): Promise<T | null> {
   }
 }
 
-async function loadWords(db: SupabaseClient, userId: string): Promise<LearnerRows['words']> {
+export async function loadWords(db: SupabaseClient, userId: string): Promise<LearnerRows['words']> {
   const recent = (columns: string) =>
     db.from('words').select(columns).eq('user_id', userId).order('created_at', { ascending: false }).limit(1000)
   // memory_technique arrives with the learner-memory migration; read without it until then
@@ -97,7 +97,7 @@ export async function loadLearnerRows(
 export async function rememberNote(
   db: SupabaseClient,
   userId: string,
-  source: 'sentence' | 'writing',
+  source: 'sentence' | 'writing' | 'journal',
   word: string | null,
   note: string,
   callModel: CallModel,
