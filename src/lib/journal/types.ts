@@ -98,3 +98,29 @@ export interface JournalWorry {
   checked_at: string | null;
   created_at: string;
 }
+
+export interface CoachResult { status: 'done' | 'pending' | 'skipped' | 'failed'; coach?: CoachNote }
+
+export interface AskResult { answer: string; found: boolean; sources: { entry_id: string; date: string; quote: string }[] }
+
+export interface JournalMemory {
+  id: string;
+  kind: MemoryKind;
+  text: string;
+  status: 'active' | 'archived';
+  source_entry_id: string | null;
+  created_at: string;
+}
+
+export interface JournalMistake {
+  id: string;
+  entry_id: string | null;
+  original: string;
+  corrected: string;
+  why: string;
+  category: string;
+  step: number;
+  due_on: string;
+  status: 'active' | 'retired';
+  last_result: 'got' | 'missed' | null;
+}

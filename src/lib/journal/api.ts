@@ -2,7 +2,7 @@
 // (supabase/functions/llm-proxy/journal.ts); the client only names the task.
 
 import { callTask } from '@/lib/llm';
-import type { ReplyResult } from './types';
+import type { AskResult, CoachResult, ReplyResult } from './types';
 
 function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
   return Promise.race([p, new Promise<T>(resolve => setTimeout(() => resolve(fallback), ms))]);
@@ -18,4 +18,23 @@ export async function journalReply(entryId: string, timeoutMs = 20000): Promise<
     })
     .catch(() => ({ status: 'failed' as const }));
   return withTimeout<ReplyResult>(call, timeoutMs, { status: 'failed' });
+}
+
+/** The morning coach note: returns the saved one, or asks for it if it's missing or failed. */
+export async function journalCoach(entryId: string): Promise<CoachResult> {
+  try {
+    const parsed = JSON.parse(await callTask('journal_coach', { entry_id: entryId })) as CoachResult;
+    return parsed && typeof parsed.status === 'string' ? parsed : { status: 'failed' };
+  } catch {
+    return { status: 'failed' };
+  }
+}
+
+export async function journalAsk(question: string): Promise<AskResult> {
+  const parsed = JSON.parse(await callTask('journal_ask', { question: question.trim().slice(0, 300) })) as AskResult;
+  return {
+    answer: typeof parsed?.answer === 'string' ? parsed.answer : "I couldn't find anything about that in your journal yet.",
+    found: parsed?.found !== false,
+    sources: Array.isArray(parsed?.sources) ? parsed.sources : [],
+  };
 }

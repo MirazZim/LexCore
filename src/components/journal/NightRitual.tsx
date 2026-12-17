@@ -9,15 +9,16 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { NIGHT, NIGHT_STYLES } from './NightTheme';
-import { ArriveStep, FeelingStep, GoodThingsStep, ParkStep, QuickStep, WriteStep, YesterdayStep, fade } from './steps';
-import { useSaveNightEntry, useUpdateEntry, type NewEntry } from '@/hooks/useJournal';
+import { ArriveStep, FeelingStep, GoodThingsStep, ParkStep, QuickStep, WriteStep, YesterdayStep, fade, type DraftWorry } from './steps';
+import { MorningNoteSheet } from './MorningNote';
+import { useCheckWorry, useJournalWorries, useSaveNightEntry, useUpdateEntry, type NewEntry } from '@/hooks/useJournal';
 import { useWords, useWordStats } from '@/hooks/useWords';
 import { gratitudeStyleFor, GRATITUDE_STYLES, pickQuestion, type QuestionSource } from '@/lib/journal/content';
 import { pickTonightsWords } from '@/lib/journal/words';
 import { textStats } from '@/lib/journal/text-stats';
 import { addDays, isLate, type NightWindow } from '@/lib/journal/time';
 import { journalReply } from '@/lib/journal/api';
-import type { JournalEntry, JournalSettings, PlanItem, ReplyResult } from '@/lib/journal/types';
+import type { JournalEntry, JournalSettings, JournalWorry, PlanItem, ReplyResult } from '@/lib/journal/types';
 
 type Step = 'arrive' | 'feeling' | 'yesterday' | 'write' | 'park' | 'good' | 'quick' | 'goodnight';
 
@@ -29,7 +30,7 @@ interface Draft {
   shuffle: number;
   freeWrite: boolean;
   body: string;
-  worries: string[];
+  worries: DraftWorry[];
   plan: string[];
   goodThings: string[];
   why: string;
@@ -37,6 +38,7 @@ interface Draft {
   wordIds: string[] | null;     // null until tonight's words are picked
   startedAt: string;
   writeStartedAt: number | null;
+  usualQuestion?: boolean;      // chose the usual question over the hard-day one
 }
 
 const draftKey = (date: string) => `lexcore.journal.draft.v1.${date}`;
@@ -44,7 +46,11 @@ const draftKey = (date: string) => `lexcore.journal.draft.v1.${date}`;
 function loadDraft(date: string): Draft | null {
   try {
     const d = JSON.parse(localStorage.getItem(draftKey(date)) ?? 'null');
-    return d && typeof d.step === 'string' ? d as Draft : null;
+    if (!d || typeof d.step !== 'string') return null;
+    // Drafts saved before worries had dates stored them as plain text
+    d.worries = (d.worries ?? []).map((w: unknown) =>
+      typeof w === 'string' ? { text: w, date: null, predicted: 5 } : w);
+    return d as Draft;
   } catch {
     return null;
   }
@@ -115,7 +121,15 @@ export function NightRitual({ journalDate, window: w, settings, nightsWritten, r
   const update = useUpdateEntry();
   const [lastPlan, setLastPlan] = useState<PlanItem[]>(() => lastEntry?.tomorrow_plan ?? []);
   const lastIsRecent = !!lastEntry && lastEntry.journal_date >= addDays(journalDate, -2);
-  const hasYesterday = useRef(lastIsRecent && lastPlan.some(p => p.done === null)).current;
+  const planToCheck = useRef(lastIsRecent && lastPlan.some(p => p.done === null)).current;
+
+  // Worries whose day has come: how did they actually go?
+  const { data: allWorries = [] } = useJournalWorries();
+  const checkWorry = useCheckWorry();
+  const dueWorries = allWorries
+    .filter(x => x.status === 'open' && x.about_date && x.about_date <= journalDate && x.predicted !== null);
+  // Frozen when the step opens, so a worry doesn't vanish the moment it's answered
+  const [worriesToCheck, setWorriesToCheck] = useState<JournalWorry[]>([]);
   const markPlan = (i: number, done: boolean) => {
     const next = lastPlan.map((p, j) => (j === i ? { ...p, done } : p));
     setLastPlan(next);
@@ -123,7 +137,12 @@ export function NightRitual({ journalDate, window: w, settings, nightsWritten, r
   };
 
   const style = gratitudeStyleFor(journalDate);
-  const q = pickQuestion(journalDate, draft.mood, { lastNextQuestion: null, shuffle: draft.shuffle });
+  // Last night's personal question, written by the AI, if that page was recent
+  const lastQuestion = lastEntry && !lastEntry.is_private && lastEntry.journal_date >= addDays(journalDate, -3)
+    ? lastEntry.next_question : null;
+  const rumination = !!lastEntry?.rumination && lastEntry.journal_date >= addDays(journalDate, -2);
+  const hardDay = draft.mood !== null && draft.mood <= 2 && !draft.usualQuestion;
+  const q = pickQuestion(journalDate, draft.usualQuestion ? null : draft.mood, { lastNextQuestion: lastQuestion, shuffle: draft.shuffle });
   const question: { text: string; source: QuestionSource } | null = draft.freeWrite ? null : q;
 
   const go = (step: Step) => {
@@ -132,7 +151,10 @@ export function NightRitual({ journalDate, window: w, settings, nightsWritten, r
   };
   const afterFeeling = () => {
     if (draft.kind === 'short') go('quick');
-    else go(hasYesterday ? 'yesterday' : 'write');
+    else if (planToCheck || dueWorries.length > 0) {
+      setWorriesToCheck(dueWorries);
+      go('yesterday');
+    } else go('write');
   };
 
   const begin = () => {
@@ -167,11 +189,16 @@ export function NightRitual({ journalDate, window: w, settings, nightsWritten, r
               onMood={m => set({ mood: m })} onFeeling={f => set({ feeling: f })} onNext={afterFeeling} />
           )}
           {draft.step === 'yesterday' && (
-            <YesterdayStep plan={lastPlan} onMark={markPlan} onNext={() => go('write')} />
+            <YesterdayStep plan={planToCheck ? lastPlan : []} worries={worriesToCheck} onMark={markPlan}
+              onWorry={(id, actual) => checkWorry.mutate({ id, actual })} onNext={() => go('write')} />
           )}
           {draft.step === 'write' && (
             <WriteStep
               question={question?.text ?? null}
+              banner={rumination && !hardDay
+                ? "This has been on your mind for a few nights. Tonight, let's try one small step."
+                : null}
+              onUsualQuestion={hardDay ? () => set({ usualQuestion: true, shuffle: 0 }) : undefined}
               freeWrite={draft.freeWrite}
               canShuffle={draft.shuffle < 2}
               body={draft.body}
@@ -187,6 +214,7 @@ export function NightRitual({ journalDate, window: w, settings, nightsWritten, r
           )}
           {draft.step === 'park' && (
             <ParkStep worries={draft.worries} plan={draft.plan}
+              tomorrow={addDays(journalDate, 1)} maxDate={addDays(journalDate, 60)}
               onWorries={v => set({ worries: v })} onPlan={v => set({ plan: v })} onNext={() => go('good')} />
           )}
           {draft.step === 'good' && (
@@ -236,6 +264,8 @@ function Goodnight({ journalDate, draft, question, wordsOffered, gratitudeStyle,
   const [phase, setPhase] = useState<'saving' | 'error' | 'waiting' | 'done'>('saving');
   const [reply, setReply] = useState<ReplyResult | null>(null);
   const [dim, setDim] = useState(false);
+  const [savedId, setSavedId] = useState<string | null>(null);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const started = useRef(false);
 
   const run = () => {
@@ -262,9 +292,13 @@ function Goodnight({ journalDate, draft, question, wordsOffered, gratitudeStyle,
       ai_status: draft.isPrivate ? 'skipped' : 'pending',
       coach_status: draft.isPrivate ? 'skipped' : 'none',
     };
-    save.mutate({ entry, worries: clean(draft.worries).slice(0, 5) }, {
+    const worries = draft.worries
+      .filter(x => x.text.trim()).slice(0, 5)
+      .map(x => ({ text: x.text.trim(), about_date: x.date, predicted: x.date ? x.predicted : null }));
+    save.mutate({ entry, worries }, {
       onSuccess: async saved => {
         onDone();
+        setSavedId(saved.id);
         if (draft.isPrivate) { setPhase('done'); return; }
         setPhase('waiting');
         const r = await journalReply(saved.id);
@@ -343,6 +377,14 @@ function Goodnight({ journalDate, draft, question, wordsOffered, gratitudeStyle,
             <button type="button" className="nj-btn" onClick={() => setDim(true)}>Good night</button>
             <button type="button" className="nj-btn-ghost" onClick={onClose}>Stay here</button>
           </div>
+          {/* Feedback waits for the morning; this is for anyone who wants it now */}
+          {savedId && reply?.status === 'done' && reply.safety === 'none' && draft.kind === 'night'
+            && textStats(draft.body).words >= 40 && (
+            <button type="button" className="nj-link mt-8 text-xs" onClick={() => setFeedbackOpen(true)}>
+              See writing feedback now
+            </button>
+          )}
+          {savedId && <MorningNoteSheet entryId={savedId} open={feedbackOpen} onOpenChange={setFeedbackOpen} />}
         </>
       )}
     </motion.div>

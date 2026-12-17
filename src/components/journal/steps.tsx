@@ -6,7 +6,7 @@ import { Archive, Lock, Moon, Shuffle } from 'lucide-react';
 import { NIGHT } from './NightTheme';
 import { MOOD_FACES, feelingsFor, isVaguePlan, type Feeling, type GratitudeStyle } from '@/lib/journal/content';
 import { countWords } from '@/lib/journal/text-stats';
-import type { PlanItem } from '@/lib/journal/types';
+import type { JournalWorry, PlanItem } from '@/lib/journal/types';
 import type { Word } from '@/lib/types';
 
 export const fade = {
@@ -117,13 +117,19 @@ export function FeelingStep({ mood, feeling, nightsWritten, onMood, onFeeling, o
 
 // --- 3. Yesterday ---------------------------------------------------------------
 
-export function YesterdayStep({ plan, onMark, onNext }: {
+export function YesterdayStep({ plan, worries, onMark, onWorry, onNext }: {
   plan: PlanItem[];
+  worries: JournalWorry[];
   onMark: (index: number, done: boolean) => void;
+  /** actual = null means "it didn't happen" */
+  onWorry: (id: string, actual: number | null) => void;
   onNext: () => void;
 }) {
+  const [ratings, setRatings] = useState<Record<string, number>>({});
+  const [answered, setAnswered] = useState<Record<string, string>>({});
   return (
-    <StepShell title="Last night you planned:" hint="Did you do them?"
+    <StepShell title={plan.length ? 'Last night you planned:' : 'Before you write'}
+      hint={plan.length ? 'Did you do them?' : undefined}
       footer={<button type="button" className="nj-btn" onClick={onNext}>Continue</button>}>
       <div className="space-y-3">
         {plan.map((p, i) => (
@@ -134,6 +140,40 @@ export function YesterdayStep({ plan, onMark, onNext }: {
           </div>
         ))}
       </div>
+      {worries.length > 0 && (
+        <div className={plan.length ? 'mt-10' : ''}>
+          <p className="text-sm mb-3" style={{ color: NIGHT.muted }}>You worried about these. How did they actually go?</p>
+          <div className="space-y-3">
+            {worries.map(w => (
+              <div key={w.id} className="nj-card px-4 py-3">
+                <p style={{ color: NIGHT.text }}>{w.text}</p>
+                {answered[w.id] ? (
+                  <p className="text-xs mt-2" style={{ color: NIGHT.accent }}>{answered[w.id]}</p>
+                ) : (
+                  <div className="mt-3 flex flex-wrap items-center gap-3 text-xs" style={{ color: NIGHT.faint }}>
+                    <span>You expected {w.predicted ?? '?'}/10. It really was:</span>
+                    <input type="range" min={1} max={10} value={ratings[w.id] ?? 5}
+                      onChange={e => setRatings(r => ({ ...r, [w.id]: Number(e.target.value) }))} />
+                    <span className="tabular-nums" style={{ color: NIGHT.accent }}>{ratings[w.id] ?? 5}/10</span>
+                    <button type="button" className="nj-chip" onClick={() => {
+                      const actual = ratings[w.id] ?? 5;
+                      onWorry(w.id, actual);
+                      setAnswered(a => ({
+                        ...a,
+                        [w.id]: w.predicted !== null && actual < w.predicted ? 'Better than you feared.' : 'Saved.',
+                      }));
+                    }}>Save</button>
+                    <button type="button" className="nj-link" onClick={() => {
+                      onWorry(w.id, null);
+                      setAnswered(a => ({ ...a, [w.id]: "Okay. It didn't happen." }));
+                    }}>It didn't happen</button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </StepShell>
   );
 }
@@ -141,10 +181,13 @@ export function YesterdayStep({ plan, onMark, onNext }: {
 // --- 4. Write -------------------------------------------------------------------
 
 export function WriteStep({
-  question, freeWrite, canShuffle, body, words, isPrivate, startedAt,
-  onShuffle, onFreeWrite, onBody, onPrivate, onNext,
+  question, banner, freeWrite, canShuffle, body, words, isPrivate, startedAt,
+  onShuffle, onUsualQuestion, onFreeWrite, onBody, onPrivate, onNext,
 }: {
   question: string | null;
+  banner?: string | null;
+  /** Shown on hard days: swap the gentle question for the usual one */
+  onUsualQuestion?: () => void;
   freeWrite: boolean;
   canShuffle: boolean;
   body: string;
@@ -169,6 +212,7 @@ export function WriteStep({
 
   return (
     <motion.div {...fade} className="w-full max-w-[640px] mx-auto px-5 py-10 sm:py-14">
+      {banner && !freeWrite && <p className="text-sm mb-4" style={{ color: NIGHT.accent }}>{banner}</p>}
       {!freeWrite && question ? (
         <div>
           <h2 className="text-2xl leading-snug" style={{ color: NIGHT.text, fontFamily: 'ui-serif, Georgia, serif' }}>{question}</h2>
@@ -177,6 +221,9 @@ export function WriteStep({
               <button type="button" className="nj-link inline-flex items-center gap-1" onClick={onShuffle}>
                 <Shuffle className="w-3.5 h-3.5" /> Another question
               </button>
+            )}
+            {onUsualQuestion && (
+              <button type="button" className="nj-link" onClick={onUsualQuestion}>Use the usual question</button>
             )}
             <button type="button" className="nj-link" onClick={() => onFreeWrite(true)}>Write freely</button>
           </div>
@@ -260,10 +307,59 @@ function ListInputs({ items, max, maxLength, placeholder, onChange, nudge }: {
   );
 }
 
-export function ParkStep({ worries, plan, onWorries, onPlan, onNext }: {
-  worries: string[];
+export interface DraftWorry { text: string; date: string | null; predicted: number }
+
+/** A worry, plus (optionally) when the feared thing happens and how bad it's expected to be. */
+function WorryInputs({ items, tomorrow, maxDate, onChange }: {
+  items: DraftWorry[];
+  tomorrow: string;
+  maxDate: string;
+  onChange: (items: DraftWorry[]) => void;
+}) {
+  const rows = items.length < 5 && (items.length === 0 || items[items.length - 1].text.trim())
+    ? [...items, { text: '', date: null, predicted: 5 }]
+    : items;
+  const setRow = (i: number, patch: Partial<DraftWorry>) => {
+    const next = [...rows];
+    next[i] = { ...next[i], ...patch };
+    onChange(next);
+  };
+  return (
+    <div className="space-y-3">
+      {rows.map((w, i) => (
+        <div key={i}>
+          <input className="nj-input" value={w.text} maxLength={140} placeholder="A worry…"
+            onChange={e => setRow(i, { text: e.target.value })} />
+          {w.text.trim() && (
+            <div className="mt-2 ml-1 text-xs" style={{ color: NIGHT.faint }}>
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" checked={!!w.date} onChange={e => setRow(i, { date: e.target.checked ? tomorrow : null })} />
+                Is this about something coming up?
+              </label>
+              {w.date && (
+                <div className="mt-2 flex flex-wrap items-center gap-3">
+                  <input type="date" className="nj-input !w-auto !py-1.5" value={w.date} min={tomorrow} max={maxDate}
+                    onChange={e => setRow(i, { date: e.target.value || tomorrow })} />
+                  <span>How bad do you expect it to be?</span>
+                  <input type="range" min={1} max={10} value={w.predicted}
+                    onChange={e => setRow(i, { predicted: Number(e.target.value) })} />
+                  <span className="tabular-nums" style={{ color: NIGHT.accent }}>{w.predicted}/10</span>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function ParkStep({ worries, plan, tomorrow, maxDate, onWorries, onPlan, onNext }: {
+  worries: DraftWorry[];
   plan: string[];
-  onWorries: (w: string[]) => void;
+  tomorrow: string;
+  maxDate: string;
+  onWorries: (w: DraftWorry[]) => void;
   onPlan: (p: string[]) => void;
   onNext: () => void;
 }) {
@@ -278,14 +374,14 @@ export function ParkStep({ worries, plan, onWorries, onPlan, onNext }: {
         ? <button type="button" className="nj-btn" onClick={onNext}>Continue</button>
         : <>
             <button type="button" className="nj-btn" onClick={() => setBoxClosed(true)}>
-              <Archive className="w-4 h-4" /> {worries.some(w => w.trim()) ? 'Close the box' : 'Nothing tonight'}
+              <Archive className="w-4 h-4" /> {worries.some(w => w.text.trim()) ? 'Close the box' : 'Nothing tonight'}
             </button>
           </>}>
       {!boxClosed ? (
-        <ListInputs items={worries} max={5} maxLength={140} placeholder="A worry…" onChange={onWorries} />
+        <WorryInputs items={worries} tomorrow={tomorrow} maxDate={maxDate} onChange={onWorries} />
       ) : (
         <>
-          {worries.some(w => w.trim()) && (
+          {worries.some(w => w.text.trim()) && (
             <motion.div {...fade} className="flex items-center gap-2 mb-6 text-sm" style={{ color: NIGHT.faint }}>
               <motion.span className="nj-motion" initial={{ scaleY: 1.4 }} animate={{ scaleY: 1 }} transition={{ duration: 0.6 }}>
                 <Archive className="w-4 h-4" />

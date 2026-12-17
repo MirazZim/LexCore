@@ -145,3 +145,22 @@ describe("journal content", () => {
     expect(isVaguePlan("call Rahim at 10 about the job")).toBe(false);
   });
 });
+
+import { nextMistakeState, worryRecord } from "@/lib/journal/mistakes";
+
+describe("mistake cards and worry record", () => {
+  it("climbs 3 → 7 → 21 days, retires, and restarts on a miss", () => {
+    expect(nextMistakeState(0, "got", "2026-12-17")).toEqual({ step: 1, due_on: "2026-12-24", status: "active" });
+    expect(nextMistakeState(1, "got", "2026-12-17")).toEqual({ step: 2, due_on: "2027-01-07", status: "active" });
+    expect(nextMistakeState(2, "got", "2026-12-17").status).toBe("retired");
+    expect(nextMistakeState(2, "missed", "2026-12-17")).toEqual({ step: 0, due_on: "2026-12-20", status: "active" });
+  });
+  it("counts worries that went better than feared", () => {
+    expect(worryRecord([
+      { status: "checked", predicted: 8, actual: 3 },
+      { status: "checked", predicted: 5, actual: 5 },
+      { status: "open", predicted: 9, actual: null },
+      { status: "dropped", predicted: 7, actual: null },
+    ])).toEqual({ checked: 2, better: 1 });
+  });
+});

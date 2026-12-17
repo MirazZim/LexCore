@@ -16,6 +16,7 @@ import { seedWordsIfEmpty } from '@/lib/seed-words';
 import { getIdentity } from '@/lib/identity';
 import { loadReviewPage } from '@/lib/route-preload';
 import { JournalChip } from '@/components/journal/JournalChip';
+import { MorningNoteCard } from '@/components/journal/MorningNoteCard';
 // The journey is heavy and opened rarely, so its code downloads only when needed:
 // on hover/focus of the card that opens it, or on the click itself.
 const loadJourney = () => import('@/components/IdentityJourneyMap');
@@ -648,6 +649,9 @@ export default function Dashboard() {
             </div>
           ) : (
             <div className="space-y-5">
+
+              {/* Night Journal: feedback on last night's page, until it's read */}
+              <MorningNoteCard />
 
               {/* 1 · Pulse strip */}
               <motion.section variants={item} className="dash-card rounded-[1.75rem] grid grid-cols-2 lg:grid-cols-4">

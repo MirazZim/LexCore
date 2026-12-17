@@ -9,6 +9,9 @@ import { LockedTonight } from '@/components/journal/LockedTonight';
 import { MoonStreak } from '@/components/journal/MoonStreak';
 import { NightRitual } from '@/components/journal/NightRitual';
 import { PagesTab, PageView } from '@/components/journal/PagesTab';
+import { MorningNote } from '@/components/journal/MorningNote';
+import { AskTab } from '@/components/journal/AskTab';
+import { AboutYouTab } from '@/components/journal/AboutYouTab';
 import {
   JOURNAL_DEFAULTS, useJournalDates, useJournalEntry, useJournalSettings, useLastNightEntry,
 } from '@/hooks/useJournal';
@@ -18,7 +21,10 @@ import { journalStreak } from '@/lib/journal/streak';
 const TABS = [
   { id: 'tonight', label: 'Tonight' },
   { id: 'pages', label: 'Pages' },
+  { id: 'ask', label: 'Ask' },
+  { id: 'about', label: 'About you' },
 ] as const;
+const TITLES: Record<string, string> = { tonight: 'Tonight', pages: 'Your pages', ask: 'Ask your journal', about: 'About you' };
 type Tab = (typeof TABS)[number]['id'];
 
 const openEarlyKey = (date: string) => `lexcore.journal.openEarly.${date}`;
@@ -35,7 +41,7 @@ function useNow(ms = 30000) {
 
 export default function JournalPage() {
   const [params, setParams] = useSearchParams();
-  const tab: Tab = params.get('tab') === 'pages' ? 'pages' : 'tonight';
+  const tab: Tab = TABS.find(t => t.id === params.get('tab'))?.id ?? 'tonight';
   const setTab = (t: Tab) => setParams(t === 'tonight' ? {} : { tab: t }, { replace: true });
 
   const now = useNow();
@@ -61,6 +67,8 @@ export default function JournalPage() {
   const [ritualOpen, setRitualOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [readTonight, setReadTonight] = useState(false);
+  // A page opened from an Ask answer
+  const [askPageId, setAskPageId] = useState<string | null>(null);
 
   const isOpen = w.isOpen || openEarly;
   const nightLook = isOpen;
@@ -73,6 +81,14 @@ export default function JournalPage() {
 
   const loading = settingsLoading || tonightLoading || lastLoading;
 
+  // Last night's morning note shows during the day, until tonight's page opens
+  const morningEntry = lastEntry && lastEntry.journal_date === addDays(today, -1) && !lastEntry.is_private && !isOpen
+    ? lastEntry : null;
+  const streakLastNight = useMemo(
+    () => journalStreak(dates.map(d => d.journal_date), addDays(today, -1)),
+    [dates, today],
+  );
+
   return (
     <AppLayout>
       <style>{NIGHT_STYLES}</style>
@@ -82,7 +98,7 @@ export default function JournalPage() {
             <div>
               <p className="text-[10px] font-bold uppercase tracking-[0.3em]" style={{ color: NIGHT.accent }}>Night Journal</p>
               <h1 className="mt-2 text-3xl font-bold tracking-tight" style={{ color: NIGHT.text, fontFamily: "'Space Grotesk', sans-serif" }}>
-                {!settings && !loading ? 'Ten quiet minutes before sleep' : tab === 'tonight' ? 'Tonight' : 'Your pages'}
+                {!settings && !loading ? 'Ten quiet minutes before sleep' : TITLES[tab]}
               </h1>
             </div>
             {settings && (
@@ -94,9 +110,9 @@ export default function JournalPage() {
           </div>
 
           {settings && (
-            <div className="mt-6 inline-flex p-1 rounded-2xl" style={{ background: 'rgba(255,255,255,0.04)' }}>
+            <div className="mt-6 inline-flex flex-wrap p-1 rounded-2xl" style={{ background: 'rgba(255,255,255,0.04)' }}>
               {TABS.map(t => (
-                <button key={t.id} type="button" onClick={() => setTab(t.id)}
+                <button key={t.id} type="button" onClick={() => { setTab(t.id); setAskPageId(null); }}
                   className="h-9 px-4 text-sm font-medium rounded-xl transition-colors"
                   style={tab === t.id ? { background: NIGHT.accent, color: '#1c1917' } : { color: NIGHT.muted }}>
                   {t.label}
@@ -112,6 +128,12 @@ export default function JournalPage() {
               <JournalSetup settings={null} />
             ) : tab === 'pages' ? (
               <PagesTab />
+            ) : tab === 'ask' ? (
+              askPageId
+                ? <PageView id={askPageId} onBack={() => setAskPageId(null)} />
+                : <AskTab onOpenPage={setAskPageId} />
+            ) : tab === 'about' ? (
+              <AboutYouTab />
             ) : tonight && readTonight ? (
               <PageView id={tonight.id} onBack={() => setReadTonight(false)} />
             ) : tonight ? (
@@ -147,6 +169,13 @@ export default function JournalPage() {
               </>
             ) : (
               <>
+                {morningEntry && (
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-[0.2em] mb-3" style={{ color: NIGHT.faint }}>Your morning note</p>
+                    <MorningNote entry={morningEntry} today={today}
+                      streak={streakLastNight.streak} nightsWritten={streakLastNight.nightsWritten} />
+                  </div>
+                )}
                 <LockedTonight window={w} ifThenPlan={settings.if_then_plan} onOpenEarly={openEarlyNow} />
                 <MoonStreak s={streak} />
               </>
