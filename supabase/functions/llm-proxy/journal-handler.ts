@@ -4,12 +4,13 @@
 import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { validateParams, type Spec, type ThinkingLevel } from './tasks.ts'
 import {
-  buildAskPrompt, buildCoachPrompt, buildCompactPrompt, buildReplyPrompt, findLibraryWords, memoryBlock,
-  parseAsk, parseCoach, parseCompact, parseReply, type PageLine,
+  buildAskPrompt, buildCoachPrompt, buildCompactPrompt, buildRecapPrompt, buildReplyPrompt, findLibraryWords, memoryBlock,
+  parseAsk, parseCoach, parseCompact, parseRecap, parseReply, type PageLine,
 } from './journal.ts'
+import { skillPromptLine } from './skills.ts'
 import {
   applyMemoryUpdates, backfillEmbeddings, coachStatusFor, countActiveMemories, embed, insertMistake,
-  loadAllActiveMemories, loadEntry, loadMemories, loadRecentPages, loadWorryTexts, matchEntries,
+  loadAllActiveMemories, loadEntry, loadMemories, loadRecentPages, loadSkillCycle, loadWorryTexts, matchEntries,
   replaceMemories, saveReply, setEntry, storeEmbedding, toPageLine, type EntryRow,
 } from './journal-db.ts'
 import { loadLearnerRows, loadWords, rememberNote } from './db.ts'
@@ -33,7 +34,14 @@ export const JOURNAL_TASKS: Record<string, Record<string, Spec>> = {
   journal_reply: { entry_id: ENTRY_ID },
   journal_coach: { entry_id: ENTRY_ID },
   journal_ask: { question: { kind: 'string', max: 300 } },
+  journal_recap: {
+    kind: { kind: 'enum', values: ['week', 'month'] },
+    period_start: { kind: 'string', max: 10 },
+    period_end: { kind: 'string', max: 10 },
+  },
 }
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 
 export function isJournalTask(name: string): boolean {
   return Object.prototype.hasOwnProperty.call(JOURNAL_TASKS, name)
@@ -60,6 +68,14 @@ export async function handleJournalTask(task: string, raw: unknown, deps: Journa
       if (!q) return fail(400, 'Bad request: params.question is empty')
       return ok(await runAsk(q, deps))
     }
+    case 'journal_recap': {
+      const start = params.period_start as string
+      const end = params.period_end as string
+      if (!DATE_RE.test(start) || !DATE_RE.test(end) || start > end || daysBetween(start, end) > 31) {
+        return fail(400, 'Bad request: bad period')
+      }
+      return runRecap(params.kind as 'week' | 'month', start, end, deps)
+    }
   }
   return fail(400, 'Bad request: unknown task')
 }
@@ -83,11 +99,12 @@ async function runReply(entryId: string, deps: JournalDeps): Promise<Out> {
     return ok({ status: 'done', reply: entry.ai_reply, sleep_on: entry.sleep_on, safety: entry.safety, connection: entry.connection })
   }
 
-  const [recentRaw, worries, memoryRows, vec] = await Promise.all([
+  const [recentRaw, worries, memoryRows, vec, cycle] = await Promise.all([
     loadRecentPages(db, userId, entry.journal_date, 3),
     loadWorryTexts(db, entry.id),
     loadMemories(db, userId),
     embed(entry.body),
+    entry.skill_key ? loadSkillCycle(db, userId) : Promise.resolve(1),
   ])
   // Older pages that sound like tonight, leaving out the three already shown
   const recentDates = new Set(recentRaw.map(p => p.journal_date))
@@ -122,7 +139,7 @@ async function runReply(entryId: string, deps: JournalDeps): Promise<Out> {
     memories,
     recent: recentRaw.filter(p => p.summary).map(toPageLine),
     past,
-    skill: null,
+    skill: skillPromptLine(entry.skill_key, cycle),
   })
 
   let reply: ReturnType<typeof parseReply> = null
@@ -159,10 +176,12 @@ async function runReply(entryId: string, deps: JournalDeps): Promise<Out> {
 async function runCoach(entry: EntryRow, deps: JournalDeps): Promise<{ status: 'done' | 'failed'; coach?: unknown }> {
   const { db, userId } = deps
   try {
-    const [rows, words] = await Promise.all([
+    const [rows, words, cycle] = await Promise.all([
       loadLearnerRows(db, userId, ['writing', 'notes'], ''),
       loadWords(db, userId),
+      entry.skill_key ? loadSkillCycle(db, userId) : Promise.resolve(1),
     ])
+    const skill = skillPromptLine(entry.skill_key, cycle)
     const found = findLibraryWords(entry.body, (words ?? []).map(w => ({ id: w.id, word: w.word })))
     const prompt = buildCoachPrompt({
       date: entry.journal_date,
@@ -170,13 +189,13 @@ async function runCoach(entry: EntryRow, deps: JournalDeps): Promise<{ status: '
       wordCount: entry.word_count,
       learner: renderLearner(rows, ['writing', 'notes']),
       libraryWords: found,
-      skill: null,
+      skill,
     })
     const content = await deps.callModel(prompt.system, prompt.user, prompt.temperature, prompt.thinking)
     const parsed = parseCoach(content, {
       body: entry.body,
       candidates: new Map(found.map(f => [f.word.toLowerCase(), f.word_id])),
-      skillKey: null,
+      skillKey: skill ? entry.skill_key : null,
     })
     if (!parsed) throw new Error('coach returned no usable note')
 
@@ -247,4 +266,76 @@ async function runAsk(question: string, deps: JournalDeps) {
     console.warn('[llm-proxy] journal ask failed', e)
     return { answer: "Sorry, I couldn't answer that right now. Please try again in a moment.", found: false, sources: [] }
   }
+}
+
+// --- Weekly and monthly recaps ---------------------------------------------------------------
+
+type RecapRow = {
+  journal_date: string; mood: number | null; feeling: string | null; themes: string[] | null; summary: string | null
+  tomorrow_plan: { text: string; done: boolean | null }[] | null; body: string; word_count: number
+  coach: { error_count?: number; words_used?: { correct: boolean }[] } | null
+}
+
+function periodStats(rows: RecapRow[]) {
+  const coached = rows.filter(r => r.coach)
+  const words = coached.reduce((a, r) => a + r.word_count, 0)
+  const plans = rows.flatMap(r => r.tomorrow_plan ?? [])
+  return {
+    pages: rows.length,
+    avgWords: rows.length ? Math.round(rows.reduce((a, r) => a + r.word_count, 0) / rows.length) : 0,
+    per100: words ? Math.round(coached.reduce((a, r) => a + (r.coach?.error_count ?? 0), 0) / words * 1000) / 10 : null,
+    wordsRight: coached.reduce((a, r) => a + (r.coach?.words_used ?? []).filter(w => w.correct).length, 0),
+    plansDone: plans.filter(p => p.done === true).length,
+    plansTotal: plans.length,
+  }
+}
+
+async function runRecap(kind: 'week' | 'month', start: string, end: string, deps: JournalDeps): Promise<Out> {
+  const { db, userId } = deps
+  const cols = 'journal_date, mood, feeling, themes, summary, tomorrow_plan, body, word_count, coach'
+  const length = daysBetween(start, end) + 1
+  const prevStart = new Date(Date.parse(start) - length * 86400000).toISOString().slice(0, 10)
+  const prevEnd = new Date(Date.parse(start) - 86400000).toISOString().slice(0, 10)
+  const [{ data: rows }, { data: prevRows }, { data: worries }] = await Promise.all([
+    db.from('journal_entries').select(cols).eq('user_id', userId).eq('is_private', false)
+      .gte('journal_date', start).lte('journal_date', end).order('journal_date', { ascending: true }),
+    db.from('journal_entries').select(cols).eq('user_id', userId).eq('is_private', false)
+      .gte('journal_date', prevStart).lte('journal_date', prevEnd),
+    db.from('journal_worries').select('predicted, actual').eq('user_id', userId).eq('status', 'checked')
+      .gte('checked_at', `${start}T00:00:00`).lte('checked_at', `${end}T23:59:59`),
+  ])
+  const pages = (rows ?? []) as RecapRow[]
+  if (pages.length === 0) return ok({ status: 'skipped' })
+
+  const now = periodStats(pages)
+  const before = periodStats((prevRows ?? []) as RecapRow[])
+  const ws = (worries ?? []) as { predicted: number | null; actual: number | null }[]
+  const stats = [
+    `Pages: ${now.pages} · average words per page: ${now.avgWords}${before.pages ? ` (previous period: ${before.avgWords})` : ''}`,
+    now.per100 !== null ? `Mistakes per 100 words: ${now.per100}${before.per100 !== null ? ` (previous: ${before.per100})` : ''}` : 'Mistakes per 100 words: not measured',
+    `Library words used correctly: ${now.wordsRight}`,
+    `Plans done: ${now.plansDone} of ${now.plansTotal}`,
+    `Worries checked: ${ws.length}, went better than feared: ${ws.filter(w => w.predicted !== null && w.actual !== null && w.actual < w.predicted).length}`,
+  ]
+  const prompt = buildRecapPrompt(kind, start, end, stats, pages.map(p => ({
+    date: p.journal_date, mood: p.mood, feeling: p.feeling, themes: p.themes ?? [], summary: p.summary,
+    plan: p.tomorrow_plan ?? [], body: p.body,
+  })))
+  let recap = null
+  try {
+    recap = parseRecap(
+      await deps.callModel(prompt.system, prompt.user, prompt.temperature, prompt.thinking),
+      kind, new Set(pages.map(p => p.journal_date)),
+    )
+  } catch (e) {
+    console.warn('[llm-proxy] journal recap failed', e)
+  }
+  if (!recap) return ok({ status: 'failed' })
+
+  const { error } = await db.from('journal_recaps').upsert(
+    { user_id: userId, kind, period_start: start, period_end: end, content: recap },
+    { onConflict: 'user_id,kind,period_start' },
+  )
+  if (error) console.warn('[llm-proxy] journal: could not save recap', error)
+  return ok({ status: 'done', recap })
 }

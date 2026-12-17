@@ -164,3 +164,62 @@ describe("mistake cards and worry record", () => {
     ])).toEqual({ checked: 2, better: 1 });
   });
 });
+
+import { advanceSkill, skillForNight, mondayOf, SKILLS } from "@/lib/journal/skills";
+import { monthlyGrowth, honestPatterns, pickEcho, lastFullWeek, lastFullMonth, thenVsNow, type GrowthEntry } from "@/lib/journal/growth";
+
+describe("skill path", () => {
+  const mon = "2026-12-14";
+  it("starts, waits within a week, advances, repeats once, then wraps to level 2", () => {
+    const s0 = advanceSkill({ index: 0, cycle: 1, weekStart: null, repeated: false }, 0, mon);
+    expect(s0).toEqual({ index: 0, cycle: 1, weekStart: mon, repeated: false });
+    expect(advanceSkill(s0, 0, mon)).toBe(s0);
+    expect(advanceSkill(s0, 3, "2026-12-21").index).toBe(1);
+    const rep = advanceSkill(s0, 1, "2026-12-21");
+    expect(rep).toEqual({ index: 0, cycle: 1, weekStart: "2026-12-21", repeated: true });
+    expect(advanceSkill(rep, 0, "2026-12-28").index).toBe(1);
+    const last = { index: SKILLS.length - 1, cycle: 1, weekStart: mon, repeated: false };
+    expect(advanceSkill(last, 4, "2026-12-21")).toMatchObject({ index: 0, cycle: 2 });
+  });
+  it("mixes in an earlier skill on every third page from skill 3", () => {
+    const st = { index: 4, cycle: 1, weekStart: mon, repeated: false };
+    expect(skillForNight(st, 0, "2026-12-17").isReview).toBe(false);
+    const r = skillForNight(st, 2, "2026-12-17");
+    expect(r.isReview).toBe(true);
+    expect(SKILLS.indexOf(r.skill)).toBeLessThan(4);
+    expect(skillForNight({ ...st, index: 1 }, 2, "2026-12-17").isReview).toBe(false);
+    expect(mondayOf("2026-12-20")).toBe("2026-12-14");
+  });
+});
+
+describe("growth, patterns, echoes, recaps", () => {
+  const e = (date: string, over: Partial<GrowthEntry> = {}): GrowthEntry => ({
+    id: date, journal_date: date, kind: "night", mood: 3, feeling: null, summary: "s", body: "b", word_count: 100,
+    text_stats: { words: 100, uniqueWords: 60, uniqueRatio: 0.6, sentences: 8, avgSentenceLen: 12.5, sentenceLenSpread: 3, insightWords: 2 },
+    themes: [], tomorrow_plan: [], is_private: false, skill_key: null, coach: null, deep_night: null, ...over,
+  });
+  it("sums a month and skips private pages", () => {
+    const coach = { did_well: "", fix: null, upgrade: null, words_used: [{ word: "a", word_id: "1", correct: true, note: "" }], bracket_words: [], error_count: 3, skill_check: null };
+    const g = monthlyGrowth([e("2026-12-01", { coach }), e("2026-12-02"), e("2026-12-03", { is_private: true })]);
+    expect(g).toHaveLength(1);
+    expect(g[0]).toMatchObject({ month: "2026-12", pages: 2, avgWords: 100, variety: 60, errorsPer100: 3, wordsUsedRight: 1 });
+  });
+  it("needs 30 pages and a clear difference before naming a pattern", () => {
+    const few = Array.from({ length: 10 }, (_, i) => e(addDays("2026-11-01", i), { themes: ["family"], mood: 5 }));
+    expect(honestPatterns(few)).toEqual([]);
+    const many = Array.from({ length: 40 }, (_, i) => e(addDays("2026-11-01", i), i % 2 ? { themes: ["family"], mood: 5 } : { mood: 2 }));
+    expect(honestPatterns(many)[0].text).toContain("family");
+  });
+  it("brings back good memories, and hard ones only as growth", () => {
+    const today = "2026-12-17";
+    expect(pickEcho([e("2026-12-10", { mood: 4 })], today)?.label).toBe("A week ago you wrote:");
+    expect(pickEcho([e("2026-12-10", { mood: 1 })], today)).toBeNull();
+    const hard = [e("2026-09-17", { mood: 1 }), ...[1, 2, 3].map(i => e(addDays(today, -i), { mood: 4 }))];
+    expect(pickEcho(hard, today)?.kind).toBe("growth");
+  });
+  it("finds the last full week and month, and then vs now", () => {
+    expect(lastFullWeek("2026-12-17")).toEqual({ start: "2026-12-07", end: "2026-12-13" });
+    expect(lastFullMonth("2027-01-05")).toEqual({ start: "2026-12-01", end: "2026-12-31" });
+    expect(thenVsNow([e("2026-12-01"), e("2026-12-05", { word_count: 10 }), e("2026-12-09")])?.now.journal_date).toBe("2026-12-09");
+  });
+});

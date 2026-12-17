@@ -19,7 +19,7 @@ function firstLine(e: EntrySummary) {
   return text.length > 140 ? `${text.slice(0, 139)}…` : text;
 }
 
-export function PagesTab() {
+export function PagesTab({ header }: { header?: React.ReactNode }) {
   const { data: entries = [], isLoading } = useJournalEntries();
   const [openId, setOpenId] = useState<string | null>(null);
 
@@ -38,11 +38,17 @@ export function PagesTab() {
 
   if (isLoading) return <p className="text-sm" style={{ color: NIGHT.faint }}>Loading…</p>;
   if (entries.length === 0) {
-    return <div className="nj-card p-6 text-sm" style={{ color: NIGHT.muted }}>Your pages will appear here after your first night.</div>;
+    return (
+      <div className="space-y-8">
+        {header}
+        <div className="nj-card p-6 text-sm" style={{ color: NIGHT.muted }}>Your pages will appear here after your first night.</div>
+      </div>
+    );
   }
 
   return (
     <div className="space-y-8">
+      {header}
       {months.map(m => (
         <div key={m.label}>
           <p className="text-xs font-semibold uppercase tracking-[0.2em] mb-3" style={{ color: NIGHT.faint }}>{m.label}</p>

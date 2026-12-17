@@ -135,3 +135,11 @@ export const IF_THEN_SUGGESTIONS = [
 export function isVaguePlan(text: string): boolean {
   return text.trim().split(/\s+/).filter(Boolean).length < 4;
 }
+
+// Deep Write: 4 nights on one big thing (the classic expressive-writing method).
+export const DEEP_PROMPTS: ((topic: string) => string)[] = [
+  t => `Write your deepest thoughts and feelings about ${t}. Don't worry about grammar or spelling. Just keep writing for 15 minutes.`,
+  () => 'Go deeper: how has this affected your life, your relationships, and who you are?',
+  () => "What have you learned from it? What do you understand now that you didn't before?",
+  () => 'Write about it one more time: what it means for your future, and what you want to carry forward.',
+];

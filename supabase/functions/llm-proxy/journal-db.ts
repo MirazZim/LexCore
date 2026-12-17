@@ -25,10 +25,11 @@ export interface EntryRow {
   coach_status: string
   coach: unknown
   updated_at: string
+  skill_key: string | null
 }
 
 // Everything except the embedding (384 numbers nobody here needs to read back)
-const ENTRY_COLUMNS = 'id, user_id, journal_date, kind, mood, feeling, question, body, good_things, tomorrow_plan, is_private, word_count, ai_status, ai_reply, sleep_on, safety, connection, coach_status, coach, updated_at'
+const ENTRY_COLUMNS = 'id, user_id, journal_date, kind, mood, feeling, question, body, good_things, tomorrow_plan, is_private, word_count, ai_status, ai_reply, sleep_on, safety, connection, coach_status, coach, updated_at, skill_key'
 
 export async function loadEntry(db: SupabaseClient, id: string): Promise<EntryRow | null> {
   const { data, error } = await db.from('journal_entries').select(ENTRY_COLUMNS).eq('id', id).maybeSingle()
@@ -212,4 +213,10 @@ export async function insertMistake(
     why: fix.why || 'Small fix.', category: fix.category, step: 0, due_on: due,
   })
   if (error) console.warn('[llm-proxy] journal: could not save mistake card', error)
+}
+
+/** The skill path level (1 = first pass, 2 = harder). */
+export async function loadSkillCycle(db: SupabaseClient, userId: string): Promise<number> {
+  const { data } = await db.from('journal_settings').select('skill_cycle').eq('user_id', userId).maybeSingle()
+  return (data as { skill_cycle?: number } | null)?.skill_cycle ?? 1
 }

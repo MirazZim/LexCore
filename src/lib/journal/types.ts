@@ -124,3 +124,24 @@ export interface JournalMistake {
   status: 'active' | 'retired';
   last_result: 'got' | 'missed' | null;
 }
+
+export interface Recap {
+  headline: string;
+  story: string;
+  themes: { tag: string; count: number }[];
+  wins: string[];
+  best_sentence: { date: string; text: string } | null;
+  writing_note: string;
+  letter: string | null;
+}
+
+export interface JournalRecap {
+  id: string;
+  kind: 'week' | 'month';
+  period_start: string;
+  period_end: string;
+  content: Recap;
+  seen_at: string | null;
+}
+
+export interface JournalLetter { id: string; to_name: string | null; body: string; created_at: string }

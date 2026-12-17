@@ -1,7 +1,8 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
-import type { JournalEntry, JournalMemory, JournalMistake, JournalSettings, JournalWorry, PlanItem } from '@/lib/journal/types';
+import type { JournalEntry, JournalLetter, JournalMemory, JournalMistake, JournalRecap, JournalSettings, JournalWorry, PlanItem } from '@/lib/journal/types';
+import type { GrowthEntry } from '@/lib/journal/growth';
 
 // Night Journal data. Every table is own-rows-only (row level security).
 
@@ -31,7 +32,7 @@ export function useSaveJournalSettings() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (s: Partial<Pick<JournalSettings, 'bedtime' | 'opens_before_min' | 'if_then_plan' | 'sound_on'>>) => {
+    mutationFn: async (s: Partial<Omit<JournalSettings, 'user_id' | 'updated_at'>>) => {
       const { error } = await supabase
         .from('journal_settings')
         .upsert({ user_id: user!.id, ...s, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
@@ -124,14 +125,14 @@ export function useLastNightEntry(today: string) {
 }
 
 function invalidateAll(queryClient: ReturnType<typeof useQueryClient>) {
-  for (const key of ['journal_dates', 'journal_entries', 'journal_entry', 'journal_entry_id', 'journal_last_entry']) {
+  for (const key of ['journal_dates', 'journal_entries', 'journal_entry', 'journal_entry_id', 'journal_last_entry', 'journal_growth']) {
     queryClient.invalidateQueries({ queryKey: [key] });
   }
 }
 
 export type NewEntry = Omit<JournalEntry,
   'id' | 'user_id' | 'created_at' | 'updated_at' | 'ai_reply' | 'sleep_on' | 'sleep_on_answer' | 'summary' | 'themes'
-  | 'next_question' | 'rumination' | 'safety' | 'connection' | 'coach' | 'coach_seen_at' | 'skill_key' | 'deep_night'>;
+  | 'next_question' | 'rumination' | 'safety' | 'connection' | 'coach' | 'coach_seen_at'>;
 
 /** A parked worry; about_date/predicted are set when it's about something coming up. */
 export interface NewWorry { text: string; about_date?: string | null; predicted?: number | null }
@@ -197,7 +198,7 @@ export function useDeleteWholeJournal() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async () => {
-      for (const table of ['journal_worries', 'journal_mistakes', 'journal_memories', 'journal_entries', 'journal_settings']) {
+      for (const table of ['journal_worries', 'journal_mistakes', 'journal_memories', 'journal_recaps', 'journal_letters', 'journal_entries', 'journal_settings']) {
         const { error } = await supabase.from(table).delete().eq('user_id', user!.id);
         if (error) throw error;
       }
@@ -325,5 +326,87 @@ export function useSaveCoachSeen() {
       queryClient.invalidateQueries({ queryKey: ['journal_last_entry'] });
       queryClient.invalidateQueries({ queryKey: ['journal_entry'] });
     },
+  });
+}
+
+// --- Step 3: growth, recaps, letters ----------------------------------------------------
+
+/** Everything the growth page, patterns, echoes and the skill path need, in one query. */
+export function useGrowthEntries() {
+  const { user } = useAuth();
+  return useQuery({
+    queryKey: ['journal_growth', user?.id],
+    enabled: !!user,
+    staleTime: 5 * 60 * 1000,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('journal_entries')
+        .select('id, journal_date, kind, mood, feeling, summary, body, word_count, text_stats, themes, tomorrow_plan, is_private, skill_key, coach, deep_night')
+        .eq('user_id', user!.id).order('journal_date', { ascending: true }).limit(1000);
+      if (error) throw error;
+      return (data ?? []) as GrowthEntry[];
+    },
+  });
+}
+
+export function useJournalRecaps() {
+  const { user } = useAuth();
+  return useQuery({
+    queryKey: ['journal_recaps', user?.id],
+    enabled: !!user,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('journal_recaps')
+        .select('id, kind, period_start, period_end, content, seen_at')
+        .eq('user_id', user!.id).order('period_start', { ascending: false }).limit(60);
+      if (error) throw error;
+      return (data ?? []) as JournalRecap[];
+    },
+  });
+}
+
+export function useMarkRecapSeen() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.from('journal_recaps').update({ seen_at: new Date().toISOString() }).eq('id', id);
+      if (error) throw error;
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['journal_recaps'] }),
+  });
+}
+
+export function useJournalLetters() {
+  const { user } = useAuth();
+  return useQuery({
+    queryKey: ['journal_letters', user?.id],
+    enabled: !!user,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('journal_letters')
+        .select('id, to_name, body, created_at').eq('user_id', user!.id).order('created_at', { ascending: false });
+      if (error) throw error;
+      return (data ?? []) as JournalLetter[];
+    },
+  });
+}
+
+export function useSaveLetter() {
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (l: { to_name: string | null; body: string }) => {
+      const { error } = await supabase.from('journal_letters').insert({ user_id: user!.id, ...l });
+      if (error) throw error;
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['journal_letters'] }),
+  });
+}
+
+export function useDeleteLetter() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.from('journal_letters').delete().eq('id', id);
+      if (error) throw error;
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['journal_letters'] }),
   });
 }

@@ -2,7 +2,7 @@
 // (supabase/functions/llm-proxy/journal.ts); the client only names the task.
 
 import { callTask } from '@/lib/llm';
-import type { AskResult, CoachResult, ReplyResult } from './types';
+import type { AskResult, CoachResult, Recap, ReplyResult } from './types';
 
 function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
   return Promise.race([p, new Promise<T>(resolve => setTimeout(() => resolve(fallback), ms))]);
@@ -37,4 +37,14 @@ export async function journalAsk(question: string): Promise<AskResult> {
     found: parsed?.found !== false,
     sources: Array.isArray(parsed?.sources) ? parsed.sources : [],
   };
+}
+
+/** A weekly or monthly recap. The server saves it too; null when it couldn't be made. */
+export async function journalRecap(kind: 'week' | 'month', start: string, end: string): Promise<Recap | null> {
+  try {
+    const parsed = JSON.parse(await callTask('journal_recap', { kind, period_start: start, period_end: end }));
+    return parsed?.status === 'done' && parsed.recap ? parsed.recap as Recap : null;
+  } catch {
+    return null;
+  }
 }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { Settings2 } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { BookOpen, Info, Settings2 } from 'lucide-react';
 import { AppLayout } from '@/components/AppLayout';
 import { NIGHT, NIGHT_STYLES } from '@/components/journal/NightTheme';
 import { JournalSetup } from '@/components/journal/JournalSetup';
@@ -12,9 +12,15 @@ import { PagesTab, PageView } from '@/components/journal/PagesTab';
 import { MorningNote } from '@/components/journal/MorningNote';
 import { AskTab } from '@/components/journal/AskTab';
 import { AboutYouTab } from '@/components/journal/AboutYouTab';
+import { GrowthTab } from '@/components/journal/GrowthTab';
+import { RecapCard, useRecapTrigger } from '@/components/journal/RecapCard';
+import { LetterEditor, LettersList } from '@/components/journal/Letters';
+import { TonightExtras } from '@/components/journal/TonightExtras';
+import { WhySheet } from '@/components/journal/WhySheet';
 import {
-  JOURNAL_DEFAULTS, useJournalDates, useJournalEntry, useJournalSettings, useLastNightEntry,
+  JOURNAL_DEFAULTS, useGrowthEntries, useJournalDates, useJournalEntry, useJournalRecaps, useJournalSettings, useLastNightEntry,
 } from '@/hooks/useJournal';
+import { deepWriteNight } from '@/lib/journal/growth';
 import { addDays, nightWindow } from '@/lib/journal/time';
 import { journalStreak } from '@/lib/journal/streak';
 
@@ -23,8 +29,9 @@ const TABS = [
   { id: 'pages', label: 'Pages' },
   { id: 'ask', label: 'Ask' },
   { id: 'about', label: 'About you' },
+  { id: 'growth', label: 'Growth' },
 ] as const;
-const TITLES: Record<string, string> = { tonight: 'Tonight', pages: 'Your pages', ask: 'Ask your journal', about: 'About you' };
+const TITLES: Record<string, string> = { tonight: 'Tonight', pages: 'Your pages', ask: 'Ask your journal', about: 'About you', growth: 'Your growth' };
 type Tab = (typeof TABS)[number]['id'];
 
 const openEarlyKey = (date: string) => `lexcore.journal.openEarly.${date}`;
@@ -40,6 +47,7 @@ function useNow(ms = 30000) {
 }
 
 export default function JournalPage() {
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const tab: Tab = TABS.find(t => t.id === params.get('tab'))?.id ?? 'tonight';
   const setTab = (t: Tab) => setParams(t === 'tonight' ? {} : { tab: t }, { replace: true });
@@ -69,6 +77,14 @@ export default function JournalPage() {
   const [readTonight, setReadTonight] = useState(false);
   // A page opened from an Ask answer
   const [askPageId, setAskPageId] = useState<string | null>(null);
+  const [letterOpen, setLetterOpen] = useState(false);
+  const [whyOpen, setWhyOpen] = useState(false);
+
+  // Weekly and monthly recaps are made in the background when they're due
+  useRecapTrigger(today);
+  const { data: recaps = [] } = useJournalRecaps();
+  const { data: growth = [] } = useGrowthEntries();
+  const deepNight = settings ? deepWriteNight(settings.deep_topic, settings.deep_started_on, growth, today) : null;
 
   const isOpen = w.isOpen || openEarly;
   const nightLook = isOpen;
@@ -102,10 +118,16 @@ export default function JournalPage() {
               </h1>
             </div>
             {settings && (
-              <button type="button" aria-label="Journal settings" onClick={() => setSettingsOpen(true)}
-                className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ color: NIGHT.muted, background: 'rgba(255,255,255,0.04)' }}>
-                <Settings2 className="w-5 h-5" />
-              </button>
+              <div className="flex gap-2">
+                <button type="button" aria-label="Why it works" onClick={() => setWhyOpen(true)}
+                  className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ color: NIGHT.muted, background: 'rgba(255,255,255,0.04)' }}>
+                  <Info className="w-5 h-5" />
+                </button>
+                <button type="button" aria-label="Journal settings" onClick={() => setSettingsOpen(true)}
+                  className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ color: NIGHT.muted, background: 'rgba(255,255,255,0.04)' }}>
+                  <Settings2 className="w-5 h-5" />
+                </button>
+              </div>
             )}
           </div>
 
@@ -127,7 +149,18 @@ export default function JournalPage() {
             ) : !settings ? (
               <JournalSetup settings={null} />
             ) : tab === 'pages' ? (
-              <PagesTab />
+              <PagesTab header={
+                <div className="space-y-5">
+                  {recaps.slice(0, 2).map(r => <RecapCard key={r.id} recap={r} />)}
+                  <LettersList />
+                  <button type="button" className="nj-link inline-flex items-center gap-1.5"
+                    onClick={() => navigate(`/journal/book?year=${today.slice(0, 4)}`)}>
+                    <BookOpen className="w-4 h-4" /> Make a book of your year
+                  </button>
+                </div>
+              } />
+            ) : tab === 'growth' ? (
+              <GrowthTab />
             ) : tab === 'ask' ? (
               askPageId
                 ? <PageView id={askPageId} onBack={() => setAskPageId(null)} />
@@ -166,6 +199,7 @@ export default function JournalPage() {
                   <button type="button" className="nj-btn mt-6" onClick={() => setRitualOpen(true)}>Open tonight's page</button>
                 </div>
                 <MoonStreak s={streak} />
+                <TonightExtras settings={settings} today={today} deepActive={deepNight ? { night: deepNight } : null} onLetter={() => setLetterOpen(true)} />
               </>
             ) : (
               <>
@@ -178,6 +212,7 @@ export default function JournalPage() {
                 )}
                 <LockedTonight window={w} ifThenPlan={settings.if_then_plan} onOpenEarly={openEarlyNow} />
                 <MoonStreak s={streak} />
+                <TonightExtras settings={settings} today={today} deepActive={deepNight ? { night: deepNight } : null} onLetter={() => setLetterOpen(true)} />
               </>
             )}
           </div>
@@ -197,6 +232,8 @@ export default function JournalPage() {
         />
       )}
       <SettingsSheet open={settingsOpen} onOpenChange={setSettingsOpen} settings={settings ?? null} />
+      <WhySheet open={whyOpen} onOpenChange={setWhyOpen} />
+      {letterOpen && <LetterEditor onClose={() => setLetterOpen(false)} />}
     </AppLayout>
   );
 }

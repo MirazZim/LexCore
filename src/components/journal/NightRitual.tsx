@@ -11,9 +11,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { NIGHT, NIGHT_STYLES } from './NightTheme';
 import { ArriveStep, FeelingStep, GoodThingsStep, ParkStep, QuickStep, WriteStep, YesterdayStep, fade, type DraftWorry } from './steps';
 import { MorningNoteSheet } from './MorningNote';
-import { useCheckWorry, useJournalWorries, useSaveNightEntry, useUpdateEntry, type NewEntry } from '@/hooks/useJournal';
+import { useCheckWorry, useGrowthEntries, useJournalWorries, useSaveJournalSettings, useSaveNightEntry, useUpdateEntry, type NewEntry } from '@/hooks/useJournal';
+import { SKILLS, advanceSkill, mondayOf, skillForNight } from '@/lib/journal/skills';
 import { useWords, useWordStats } from '@/hooks/useWords';
-import { gratitudeStyleFor, GRATITUDE_STYLES, pickQuestion, type QuestionSource } from '@/lib/journal/content';
+import { DEEP_PROMPTS, gratitudeStyleFor, GRATITUDE_STYLES, pickQuestion, type QuestionSource } from '@/lib/journal/content';
 import { pickTonightsWords } from '@/lib/journal/words';
 import { textStats } from '@/lib/journal/text-stats';
 import { addDays, isLate, type NightWindow } from '@/lib/journal/time';
@@ -24,7 +25,7 @@ type Step = 'arrive' | 'feeling' | 'yesterday' | 'write' | 'park' | 'good' | 'qu
 
 interface Draft {
   step: Step;
-  kind: 'night' | 'short';
+  kind: 'night' | 'short' | 'deep';
   mood: number | null;
   feeling: string | null;
   shuffle: number;
@@ -95,6 +96,37 @@ export function NightRitual({ journalDate, window: w, settings, nightsWritten, r
   });
   const set = (patch: Partial<Draft>) => setDraft(d => ({ ...d, ...patch }));
 
+  // The writing-skill path: move to the next skill on the first page of a new week
+  const { data: growth = [], isLoading: growthLoading } = useGrowthEntries();
+  const saveSettings = useSaveJournalSettings();
+  const skillPlan = useMemo(() => {
+    if (growthLoading) return null;
+    const monday = mondayOf(journalDate);
+    const state = { index: settings.skill_index, cycle: settings.skill_cycle, weekStart: settings.skill_week_start, repeated: settings.skill_repeated };
+    const current = SKILLS[state.index % SKILLS.length];
+    const applied = growth.filter(e => e.journal_date >= addDays(monday, -7) && e.journal_date < monday
+      && e.skill_key === current.key && e.coach?.skill_check?.applied).length;
+    const next = advanceSkill(state, applied, monday);
+    const pageNo = growth.filter(e => e.journal_date >= monday && e.journal_date < journalDate).length;
+    return { next, changed: next !== state, firstOfWeek: pageNo === 0, tonight: skillForNight(next, pageNo, journalDate) };
+  }, [growthLoading, growth, settings, journalDate]);
+  const skillSaved = useRef(false);
+  useEffect(() => {
+    if (!skillPlan?.changed || skillSaved.current) return;
+    skillSaved.current = true;
+    const n = skillPlan.next;
+    saveSettings.mutate({ skill_index: n.index, skill_cycle: n.cycle, skill_week_start: n.weekStart, skill_repeated: n.repeated });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [skillPlan]);
+
+  // Deep Write: 4 nights on one big thing, started from the Tonight tab
+  const deep = useMemo(() => {
+    if (!settings.deep_topic || !settings.deep_started_on || growthLoading) return null;
+    const done = growth.filter(e => e.kind === 'deep' && e.journal_date >= settings.deep_started_on! && e.journal_date < journalDate).length;
+    if (done >= 4 || journalDate > addDays(settings.deep_started_on, 14)) return null;
+    return { night: done + 1, topic: settings.deep_topic };
+  }, [settings.deep_topic, settings.deep_started_on, growthLoading, growth, journalDate]);
+
   // Autosave on this device so nothing is lost if the page closes
   useEffect(() => {
     if (draft.step === 'goodnight') return;
@@ -142,7 +174,11 @@ export function NightRitual({ journalDate, window: w, settings, nightsWritten, r
     ? lastEntry.next_question : null;
   const rumination = !!lastEntry?.rumination && lastEntry.journal_date >= addDays(journalDate, -2);
   const hardDay = draft.mood !== null && draft.mood <= 2 && !draft.usualQuestion;
-  const q = pickQuestion(journalDate, draft.usualQuestion ? null : draft.mood, { lastNextQuestion: lastQuestion, shuffle: draft.shuffle });
+  const skill = draft.kind === 'deep' ? null : skillPlan?.tonight ?? null;
+  const q = draft.kind === 'deep' && deep
+    ? { text: DEEP_PROMPTS[deep.night - 1](deep.topic), source: 'bank' as QuestionSource }
+    : pickQuestion(journalDate, draft.usualQuestion ? null : draft.mood,
+      { lastNextQuestion: lastQuestion, skillNudge: skill?.skill.nudge ?? null, shuffle: draft.shuffle });
   const question: { text: string; source: QuestionSource } | null = draft.freeWrite ? null : q;
 
   const go = (step: Step) => {
@@ -159,6 +195,7 @@ export function NightRitual({ journalDate, window: w, settings, nightsWritten, r
 
   const begin = () => {
     if (settings.sound_on) playChime();
+    if (deep && draft.kind !== 'deep') set({ kind: 'deep' });
     go('feeling');
   };
 
@@ -179,6 +216,8 @@ export function NightRitual({ journalDate, window: w, settings, nightsWritten, r
               late={draft.kind === 'short' && late}
               showSleepPrepTip={(() => { const h = new Date().getHours(); return h >= 20 || h < 3; })()}
               ifThenPlan={settings.if_then_plan}
+              lesson={skillPlan?.firstOfWeek && !deep ? { ...skillPlan.tonight.skill, level: skillPlan.tonight.level } : null}
+              deepNight={deep?.night ?? null}
               onBegin={begin}
               onFullPage={() => { set({ kind: 'night' }); begin(); }}
               onSleepPrep={() => navigate('/review?mode=sleep_prep')}
@@ -195,10 +234,13 @@ export function NightRitual({ journalDate, window: w, settings, nightsWritten, r
           {draft.step === 'write' && (
             <WriteStep
               question={question?.text ?? null}
-              banner={rumination && !hardDay
-                ? "This has been on your mind for a few nights. Tonight, let's try one small step."
-                : null}
-              onUsualQuestion={hardDay ? () => set({ usualQuestion: true, shuffle: 0 }) : undefined}
+              banner={draft.kind === 'deep' && deep
+                ? `Deep Write · night ${deep.night} of 4 · about 15 minutes`
+                : rumination && !hardDay
+                  ? "This has been on your mind for a few nights. Tonight, let's try one small step."
+                  : null}
+              skillLabel={skill ? `${skill.isReview ? 'Quick check' : 'This week'}: ${skill.skill.title}` : null}
+              onUsualQuestion={hardDay && draft.kind !== 'deep' ? () => set({ usualQuestion: true, shuffle: 0 }) : undefined}
               freeWrite={draft.freeWrite}
               canShuffle={draft.shuffle < 2}
               body={draft.body}
@@ -230,9 +272,12 @@ export function NightRitual({ journalDate, window: w, settings, nightsWritten, r
             <Goodnight
               journalDate={journalDate}
               draft={draft}
-              question={draft.kind === 'night' ? question?.text ?? null : null}
+              question={draft.kind !== 'short' ? question?.text ?? null : null}
               wordsOffered={tonightsWords.map(x => x.word)}
-              gratitudeStyle={draft.kind === 'night' ? style.key : null}
+              gratitudeStyle={draft.kind !== 'short' ? style.key : null}
+              skillKey={skill?.skill.key ?? null}
+              deepNight={draft.kind === 'deep' ? deep?.night ?? null : null}
+              onDeepFinished={() => saveSettings.mutate({ deep_topic: null, deep_started_on: null })}
               onBack={() => go(draft.kind === 'short' ? 'quick' : 'good')}
               onDone={() => { try { localStorage.removeItem(draftKey(journalDate)); } catch { /* ignore */ } }}
               onClose={onClose}
@@ -248,12 +293,15 @@ export function NightRitual({ journalDate, window: w, settings, nightsWritten, r
 
 const CRISIS_TEXT = "I'm really glad you wrote this down. You don't have to carry it alone. Please talk to someone you trust tonight. If you might hurt yourself or you're in danger, call your local emergency number or a crisis line now. You can find one at findahelpline.com.";
 
-function Goodnight({ journalDate, draft, question, wordsOffered, gratitudeStyle, onBack, onDone, onClose }: {
+function Goodnight({ journalDate, draft, question, wordsOffered, gratitudeStyle, skillKey, deepNight, onDeepFinished, onBack, onDone, onClose }: {
   journalDate: string;
   draft: Draft;
   question: string | null;
   wordsOffered: string[];
   gratitudeStyle: string | null;
+  skillKey: string | null;
+  deepNight: number | null;
+  onDeepFinished: () => void;
   onBack: () => void;
   onDone: () => void;
   onClose: () => void;
@@ -291,6 +339,8 @@ function Goodnight({ journalDate, draft, question, wordsOffered, gratitudeStyle,
       finished_at: new Date().toISOString(),
       ai_status: draft.isPrivate ? 'skipped' : 'pending',
       coach_status: draft.isPrivate ? 'skipped' : 'none',
+      skill_key: skillKey,
+      deep_night: deepNight,
     };
     const worries = draft.worries
       .filter(x => x.text.trim()).slice(0, 5)
@@ -299,6 +349,7 @@ function Goodnight({ journalDate, draft, question, wordsOffered, gratitudeStyle,
       onSuccess: async saved => {
         onDone();
         setSavedId(saved.id);
+        if (deepNight === 4) onDeepFinished();
         if (draft.isPrivate) { setPhase('done'); return; }
         setPhase('waiting');
         const r = await journalReply(saved.id);

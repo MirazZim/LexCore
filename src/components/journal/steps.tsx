@@ -8,6 +8,7 @@ import { MOOD_FACES, feelingsFor, isVaguePlan, type Feeling, type GratitudeStyle
 import { countWords } from '@/lib/journal/text-stats';
 import type { JournalWorry, PlanItem } from '@/lib/journal/types';
 import type { Word } from '@/lib/types';
+import type { Skill } from '@/lib/journal/skills';
 
 export const fade = {
   initial: { opacity: 0, y: 8 },
@@ -29,10 +30,13 @@ export function StepShell({ title, hint, children, footer }: { title: ReactNode;
 
 // --- 1. Arrive ----------------------------------------------------------------
 
-export function ArriveStep({ late, showSleepPrepTip, ifThenPlan, onBegin, onFullPage, onSleepPrep }: {
+export function ArriveStep({ late, showSleepPrepTip, ifThenPlan, lesson, deepNight, onBegin, onFullPage, onSleepPrep }: {
   late: boolean;
   showSleepPrepTip: boolean;
   ifThenPlan: string | null;
+  /** The new skill of the week, shown on the week's first page (a 30-second read) */
+  lesson?: (Skill & { level: number }) | null;
+  deepNight?: number | null;
   onBegin: () => void;
   onFullPage: () => void;
   onSleepPrep: () => void;
@@ -49,7 +53,16 @@ export function ArriveStep({ late, showSleepPrepTip, ifThenPlan, onBegin, onFull
       </motion.div>
       <p className="mt-8 text-lg" style={{ color: NIGHT.text, fontFamily: 'ui-serif, Georgia, serif' }}>Breathe in… and out.</p>
       {late && <p className="mt-3 text-sm" style={{ color: NIGHT.muted }}>It's late. Let's keep tonight short.</p>}
-      {ifThenPlan && !late && <p className="mt-3 text-sm italic" style={{ color: NIGHT.faint }}>{ifThenPlan}</p>}
+      {ifThenPlan && !late && !lesson && <p className="mt-3 text-sm italic" style={{ color: NIGHT.faint }}>{ifThenPlan}</p>}
+      {deepNight && <p className="mt-3 text-sm" style={{ color: NIGHT.accent }}>Deep Write · night {deepNight} of 4</p>}
+      {lesson && (
+        <div className="nj-card mt-8 p-5 max-w-md text-left">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.2em]" style={{ color: NIGHT.accent }}>This week's skill</p>
+          <p className="mt-2 text-lg" style={{ color: NIGHT.text, fontFamily: 'ui-serif, Georgia, serif' }}>{lesson.title}</p>
+          <p className="mt-2 text-sm" style={{ color: NIGHT.muted }}>{lesson.level >= 2 ? lesson.level2 : lesson.lesson}</p>
+          <p className="mt-2 text-sm italic" style={{ color: NIGHT.faint }}>{lesson.example}</p>
+        </div>
+      )}
       <button type="button" className="nj-btn mt-10" onClick={onBegin}>Begin</button>
       {late && <button type="button" className="nj-link mt-4" onClick={onFullPage}>Write the full page anyway</button>}
       {showSleepPrepTip && (
@@ -181,11 +194,12 @@ export function YesterdayStep({ plan, worries, onMark, onWorry, onNext }: {
 // --- 4. Write -------------------------------------------------------------------
 
 export function WriteStep({
-  question, banner, freeWrite, canShuffle, body, words, isPrivate, startedAt,
+  question, banner, skillLabel, freeWrite, canShuffle, body, words, isPrivate, startedAt,
   onShuffle, onUsualQuestion, onFreeWrite, onBody, onPrivate, onNext,
 }: {
   question: string | null;
   banner?: string | null;
+  skillLabel?: string | null;
   /** Shown on hard days: swap the gentle question for the usual one */
   onUsualQuestion?: () => void;
   freeWrite: boolean;
@@ -212,6 +226,7 @@ export function WriteStep({
 
   return (
     <motion.div {...fade} className="w-full max-w-[640px] mx-auto px-5 py-10 sm:py-14">
+      {skillLabel && <p className="text-xs mb-3" style={{ color: NIGHT.faint }}>{skillLabel}</p>}
       {banner && !freeWrite && <p className="text-sm mb-4" style={{ color: NIGHT.accent }}>{banner}</p>}
       {!freeWrite && question ? (
         <div>

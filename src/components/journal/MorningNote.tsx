@@ -13,8 +13,10 @@ import { Confetti } from '@/components/achievements/Confetti';
 import { NIGHT, NIGHT_STYLES } from './NightTheme';
 import { fade } from './steps';
 import {
-  useDueMistakes, useJournalEntryById, useReviewMistake, useSaveCoachSeen, useUpdateEntry,
+  useDueMistakes, useGrowthEntries, useJournalEntryById, useJournalRecaps, useReviewMistake, useSaveCoachSeen, useUpdateEntry,
 } from '@/hooks/useJournal';
+import { pickEcho } from '@/lib/journal/growth';
+import { RecapCard } from './RecapCard';
 import { useUpdateWordStats, useWords, useWordStats } from '@/hooks/useWords';
 import { dbStateToCard, Rating } from '@/lib/fsrs';
 import { journalCoach } from '@/lib/journal/api';
@@ -366,6 +368,15 @@ export function MorningNote({ entry, today, streak, nightsWritten, showTonightsQ
   const { waiting, gaveUp } = useCoach(entry);
   const coach = entry.coach_status === 'done' ? entry.coach : null;
 
+  // Step 3 extras: an old page coming back, a new recap, and the end of a Deep Write
+  const { data: growth = [] } = useGrowthEntries();
+  const { data: recaps = [] } = useJournalRecaps();
+  const echo = useMemo(() => (showTonightsQuestion ? pickEcho(growth, today) : null), [growth, today, showTonightsQuestion]);
+  const freshRecap = showTonightsQuestion ? recaps.find(r => !r.seen_at) : undefined;
+  const deepPages = entry.kind === 'deep' && entry.deep_night === 4
+    ? growth.filter(e => e.kind === 'deep' && e.journal_date <= entry.journal_date).slice(-4)
+    : [];
+
   return (
     <div className="space-y-4">
       {milestones.length > 0 && <Celebrate items={milestones} />}
@@ -389,7 +400,26 @@ export function MorningNote({ entry, today, streak, nightsWritten, showTonightsQ
       {coach && coach.words_used.length > 0 && <RecallWords used={coach.words_used} />}
       {coach && coach.bracket_words.length > 0 && <BracketWords items={coach.bracket_words} />}
       {cards && cards.length > 0 && <MistakeCards cards={cards} today={today} />}
+      {deepPages.length >= 2 && (
+        <Card title="Deep Write: done">
+          <p style={textStyle}>
+            You used words like "because" and "I realized" {deepPages[0].text_stats?.insightWords ?? 0} times on the first night
+            and {deepPages[deepPages.length - 1].text_stats?.insightWords ?? 0} times on the last.
+          </p>
+          <p className="text-sm mt-2" style={muted}>That's what making sense of something looks like.</p>
+        </Card>
+      )}
       {entry.sleep_on && <SleepOnIt entry={entry} />}
+      {freshRecap && <RecapCard recap={freshRecap} />}
+      {echo && (
+        <Card title={echo.kind === 'growth' ? "Look how far you've come" : 'From your journal'}>
+          <p className="text-sm" style={muted}>{echo.label}</p>
+          <p className="mt-2 text-lg" style={{ ...textStyle, ...serif }}>
+            "{(echo.entry.body.split(/(?<=[.!?])\s+/)[0] ?? '').slice(0, 160)}"
+          </p>
+          {echo.entry.summary && <p className="text-xs mt-2" style={{ color: NIGHT.faint }}>{echo.entry.summary}</p>}
+        </Card>
+      )}
       {showTonightsQuestion && entry.next_question && (
         <Card title="Tonight's question">
           <p className="text-lg" style={{ ...textStyle, ...serif }}>{entry.next_question}</p>
