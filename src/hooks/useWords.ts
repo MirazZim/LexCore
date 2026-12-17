@@ -3,6 +3,7 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import type { Word, WordStats, WordContext, WordCollocation, SemanticConnection, ReviewSession, UserPreferences } from '@/lib/types';
 import { createScheduler, schedule, Rating, type Card } from '@/lib/fsrs';
+import { parseRecoveredDates, normalizeKey } from '@/lib/streak';
 
 const PREF_DEFAULTS = {
   request_retention: 0.90,
@@ -55,10 +56,20 @@ export function useApplyStreakRecovery() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (missedDate: string) => {
+      // Add to the list of recovered days instead of replacing it — replacing
+      // made an earlier recovered day count as missed again.
+      const { data: current, error: readError } = await supabase
+        .from('user_preferences')
+        .select('streak_recovery_date')
+        .eq('user_id', user!.id)
+        .maybeSingle();
+      if (readError) throw readError;
+      const dates = parseRecoveredDates(current?.streak_recovery_date);
+      if (!dates.includes(normalizeKey(missedDate))) dates.push(normalizeKey(missedDate));
       const { error } = await supabase
         .from('user_preferences')
         .upsert(
-          { user_id: user!.id, streak_recovery_date: missedDate, updated_at: new Date().toISOString() },
+          { user_id: user!.id, streak_recovery_date: dates.sort().join(','), updated_at: new Date().toISOString() },
           { onConflict: 'user_id' },
         );
       if (error) throw error;

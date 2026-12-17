@@ -6,7 +6,7 @@ import { EaseBadge } from '@/components/EaseBadge';
 import { CoachMemoryCard } from '@/components/CoachMemoryCard';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useWords, useWordStats, useReviewSessions, useUserPreferences, useReviewEvents } from '@/hooks/useWords';
-import { dateKey, normalizeKey } from '@/lib/streak';
+import { dateKey, parseRecoveredDates } from '@/lib/streak';
 import { Tooltip as UITooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -40,7 +40,7 @@ export default function ProgressPage() {
   const { data: prefs } = useUserPreferences();
   const now = useMemo(() => new Date(), []);
 
-  const recoveredDateKey = prefs?.streak_recovery_date ? normalizeKey(prefs.streak_recovery_date) : null;
+  const recoveredDateKey = prefs?.streak_recovery_date ?? null;
   const [monthIndex, setMonthIndex] = useState(0); // 0 = current month, increases going back
 
   const calendarMonths = useMemo(() => {
@@ -52,6 +52,7 @@ export default function ProgressPage() {
     ];
     if (allActivityDates.length === 0) return [];
     const sessionKeys = new Set(allActivityDates.map(d => dateKey(new Date(d))));
+    const recoveredSet = new Set(parseRecoveredDates(recoveredDateKey));
     const todayKey = dateKey(now);
 
     const earliest = allActivityDates.reduce(
@@ -80,7 +81,7 @@ export default function ProgressPage() {
         cells.push({
           day: d, dk,
           hasSession: sessionKeys.has(dk),
-          isRecovered: !sessionKeys.has(dk) && dk === recoveredDateKey,
+          isRecovered: !sessionKeys.has(dk) && recoveredSet.has(dk),
           isToday: dk === todayKey,
           isFuture: date > now,
         });

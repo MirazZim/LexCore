@@ -7,6 +7,16 @@ export function normalizeKey(key: string): string {
   return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 }
 
+/**
+ * Every missed day the learner has recovered ("Yes, I promise"). Stored as a
+ * comma-separated list in user_preferences.streak_recovery_date so a second
+ * recovery never wipes out the first one. A single date (old format) still works.
+ */
+export function parseRecoveredDates(stored: string | null | undefined): string[] {
+  if (!stored) return [];
+  return [...new Set(stored.split(',').map(s => s.trim()).filter(Boolean).map(normalizeKey))];
+}
+
 export interface StreakInfo {
   streak: number;
   /** True when there is a recoverable 1-day gap and no recovery has been used for it yet. */
@@ -37,8 +47,7 @@ export function calculateStreak(
   twoDaysAgo.setDate(twoDaysAgo.getDate() - 2);
   const twoDaysAgoKey = dateKey(twoDaysAgo);
 
-  // Normalize the stored recovery date in case it was written in old non-padded format.
-  const normalizedRecovery = recoveredDate ? normalizeKey(recoveredDate) : null;
+  const recoveredDates = parseRecoveredDates(recoveredDate);
 
   const rawDates = sessionStartedAts.map(s => dateKey(new Date(s)));
   if (extraDate) rawDates.push(normalizeKey(extraDate));
@@ -51,7 +60,7 @@ export function calculateStreak(
   // A 1-day gap: yesterday was missed but 2 days ago had a session.
   const sessionSet = new Set(sessionDates);
   const hasOneDayGap = !sessionSet.has(yesterdayKey) && sessionSet.has(twoDaysAgoKey);
-  const recoveryActive = normalizedRecovery === yesterdayKey;
+  const recoveryActive = recoveredDates.includes(yesterdayKey);
   const recoverable = hasOneDayGap && !recoveryActive;
 
   function countStreak(dates: string[]): number {
@@ -73,16 +82,12 @@ export function calculateStreak(
     return count;
   }
 
-  const effectiveDates = normalizedRecovery
-    ? [...new Set([...sessionDates, normalizedRecovery])].sort().reverse()
-    : sessionDates;
+  const effectiveDates = [...new Set([...sessionDates, ...recoveredDates])].sort().reverse();
 
   const streak = countStreak(effectiveDates);
 
   const recoverableStreak = recoverable
-    ? countStreak(
-        [...new Set([...sessionDates, yesterdayKey, ...(normalizedRecovery ? [normalizedRecovery] : [])])].sort().reverse(),
-      )
+    ? countStreak([...new Set([...effectiveDates, yesterdayKey])].sort().reverse())
     : 0;
 
   return { streak, recoverable, recoverableStreak };
