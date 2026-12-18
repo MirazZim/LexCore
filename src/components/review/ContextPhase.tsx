@@ -1,6 +1,6 @@
 import { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { RotateCcw, Check, X, ArrowRight } from 'lucide-react';
+import { RotateCcw, Check, X, ArrowRight, ArrowUp } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useClozeAttemptHistoryForWord } from '@/hooks/useClozeAttempts';
 import type { DueWordItem, ClozeDialogue } from './types';
@@ -949,6 +949,84 @@ function IMessageBubble({ sent, children }: { sent: boolean; children: React.Rea
   );
 }
 
+/** "Scene Partner is typing…" — grey bubble with three bouncing dots. */
+function TypingBubble() {
+  return (
+    <IMessageBubble sent={false}>
+      <span className="flex items-center gap-[5px] h-[20px] px-0.5">
+        {[0, 1, 2].map(i => (
+          <motion.span
+            key={i}
+            className="block w-[7px] h-[7px] rounded-full"
+            style={{ background: IOS_LABEL }}
+            animate={{ y: [0, -4, 0], opacity: [0.45, 1, 0.45] }}
+            transition={{ duration: 0.9, repeat: Infinity, delay: i * 0.15, ease: 'easeInOut' }}
+          />
+        ))}
+      </span>
+    </IMessageBubble>
+  );
+}
+
+/**
+ * Your reply before it's sent, living in the composer: the sentence as a
+ * dashed "thought", with the blank itself being the text field. On send it
+ * becomes a real violet message in the chat.
+ */
+function ComposerLine({
+  segments, value, onChange, onSubmit, trailing,
+}: { segments: ClozeSegment[]; value: string; onChange: (v: string) => void; onSubmit: () => void; trailing?: React.ReactNode }) {
+  let inputPlaced = false;
+  return (
+    <div
+      className="relative flex-1 min-w-0 pl-4 pr-14 py-2.5 rounded-[22px] text-[15px] lg:text-[16px] leading-[1.6]"
+      style={{
+        background: 'rgba(124,58,237,0.06)',
+        border: '1.5px dashed rgba(124,58,237,0.45)',
+        color: '#3b0764',
+        fontFamily: IOS_FONT,
+        letterSpacing: '-0.01em',
+      }}
+    >
+      {segments.map((seg, i) => {
+        if (!seg.blank) return <span key={i}>{seg.text}</span>;
+        if (inputPlaced) {
+          // Repeat blanks mirror what's typed in the first one
+          return (
+            <span key={i} className="inline-block font-semibold px-1.5 rounded-md" style={{ background: 'rgba(124,58,237,0.1)' }}>
+              {value || ' '}
+            </span>
+          );
+        }
+        inputPlaced = true;
+        return (
+          <input
+            key={i}
+            className="inline-block align-baseline font-semibold px-1.5 rounded-md outline-none text-center"
+            style={{
+              width: `${Math.max(value.length, seg.text.length, 4) + 2}ch`,
+              maxWidth: '100%',
+              background: 'rgba(124,58,237,0.1)',
+              borderBottom: '2px dashed rgba(124,58,237,0.6)',
+              color: '#1e0638',
+            }}
+            value={value}
+            onChange={e => onChange(e.target.value)}
+            onKeyDown={e => e.key === 'Enter' && value.trim() && onSubmit()}
+            aria-label="Type the missing word"
+            autoFocus
+            autoComplete="off"
+            autoCorrect="off"
+            spellCheck={false}
+          />
+        );
+      })}
+      {/* Send button tucked into the bottom-right corner of the field */}
+      {trailing && <div className="absolute right-1.5 bottom-1.5">{trailing}</div>}
+    </div>
+  );
+}
+
 /** Scene partner's reaction on your message — ♥ when right, ? when wrong. */
 function Tapback({ correct }: { correct: boolean }) {
   return (
@@ -1094,6 +1172,19 @@ export function ContextPhase({
     return () => clearTimeout(t);
   }, [clozeSubmitted]);
 
+  // The partner's message "arrives" first: typing dots, then the bubble.
+  // Only after it lands do your reply (as a thought) and the input appear,
+  // so you meet the message before you start typing.
+  const [partnerArrived, setPartnerArrived] = useState(false);
+  useEffect(() => {
+    setPartnerArrived(false);
+    if (!clozeDialogue) return;
+    if (!clozeDialogue.setup) { setPartnerArrived(true); return; }
+    const ms = 900 + Math.min(clozeDialogue.setup.length * 12, 900);
+    const t = setTimeout(() => setPartnerArrived(true), ms);
+    return () => clearTimeout(t);
+  }, [clozeDialogue, currentItem.word.id]);
+
   // Shrink-to-fit for the chat thread: no scrolling allowed, so if a long
   // dialogue overflows the phone panel, step the thread's zoom down until it fits.
   const threadRef = useRef<HTMLDivElement>(null);
@@ -1116,7 +1207,7 @@ export function ContextPhase({
     if (content.getBoundingClientRect().height > available && threadZoom > 0.7) {
       setThreadZoom(z => Math.round((z - 0.05) * 100) / 100);
     }
-  }, [threadZoom, clozeSubmitted, isClozeCorrect, clozeDialogue, clozeLoading, viewportH, attemptHistory]);
+  }, [threadZoom, clozeSubmitted, isClozeCorrect, clozeDialogue, clozeLoading, viewportH, attemptHistory, partnerArrived]);
 
   const pastMisses = attemptHistory.filter(a => !a.wasCorrect);
   const isRepeatedMiss = pastMisses.length >= 2;
@@ -1243,29 +1334,53 @@ export function ContextPhase({
                     iMessage · <span className="font-semibold">Today</span> {chatTime}
                   </p>
                   {setupSegments && (
-                    <motion.div
-                      initial={{ opacity: 0, scale: 0.85 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      transition={{ delay: 0.15, type: 'spring', stiffness: 420, damping: 28 }}
-                      className="shrink-0 flex max-w-[75%] origin-bottom-left ml-1"
-                    >
-                      <IMessageBubble sent={false}>
-                        <ClozeLine segments={setupSegments} typed={clozeAnswer} revealed={clozeSubmitted} correct={isClozeCorrect} sent={false} />
-                      </IMessageBubble>
-                    </motion.div>
+                    <AnimatePresence mode="wait" initial={false}>
+                      {partnerArrived ? (
+                        <motion.div
+                          key="partner-msg"
+                          initial={{ opacity: 0, scale: 0.85 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          transition={{ type: 'spring', stiffness: 420, damping: 28 }}
+                          className="shrink-0 flex max-w-[75%] origin-bottom-left ml-1"
+                        >
+                          <IMessageBubble sent={false}>
+                            <ClozeLine segments={setupSegments} typed={clozeAnswer} revealed={clozeSubmitted} correct={isClozeCorrect} sent={false} />
+                          </IMessageBubble>
+                        </motion.div>
+                      ) : (
+                        <motion.div
+                          key="partner-typing"
+                          initial={{ opacity: 0, scale: 0.85 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.12 } }}
+                          transition={{ delay: 0.15, type: 'spring', stiffness: 420, damping: 28 }}
+                          className="shrink-0 flex origin-bottom-left ml-1"
+                        >
+                          <TypingBubble />
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
                   )}
+                  {partnerArrived && (
+                  <>
                   <div className="flex items-center justify-end gap-2.5">
-                    <motion.div
-                      initial={{ opacity: 0, scale: 0.85 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      transition={{ delay: 0.5, type: 'spring', stiffness: 420, damping: 28 }}
-                      className="relative flex max-w-[75%] origin-bottom-right mr-1 mt-4"
-                    >
-                      {mood !== 'idle' && <Tapback correct={mood === 'correct'} />}
-                      <IMessageBubble sent>
-                        <ClozeLine segments={responseSegments} typed={clozeAnswer} revealed={clozeSubmitted} correct={isClozeCorrect} sent />
-                      </IMessageBubble>
-                    </motion.div>
+                    <AnimatePresence initial={false}>
+                      {clozeSubmitted && (
+                        // Sent: the thought becomes a real message, whooshing up into place
+                        <motion.div
+                          key="reply-sent"
+                          initial={{ opacity: 0, y: 14, scale: 0.92 }}
+                          animate={{ opacity: 1, y: 0, scale: 1 }}
+                          transition={{ type: 'spring', stiffness: 460, damping: 26 }}
+                          className="relative flex max-w-[75%] origin-bottom-right mr-1 mt-4"
+                        >
+                          {mood !== 'idle' && <Tapback correct={mood === 'correct'} />}
+                          <IMessageBubble sent>
+                            <ClozeLine segments={responseSegments} typed={clozeAnswer} revealed={clozeSubmitted} correct={isClozeCorrect} sent />
+                          </IMessageBubble>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
                     {mood === 'wrong' && (
                       <motion.span
                         initial={{ scale: 0 }}
@@ -1284,6 +1399,8 @@ export function ContextPhase({
                   >
                     {mood === 'idle' ? '' : mood === 'correct' ? 'Delivered' : 'Not Delivered'}
                   </p>
+                  </>
+                  )}
                 </div>
               ) : (
                 <p className="text-center text-sm my-auto" style={{ color: IOS_LABEL }}>
@@ -1300,32 +1417,42 @@ export function ContextPhase({
             <Skeleton className="h-12 w-full rounded-2xl bg-zinc-200" />
           ) : !responseSegments ? (
             <button onClick={onClozeNext} className="rv-btn-hero">Continue</button>
+          ) : !partnerArrived ? (
+            // Composer waits until the partner's message has landed
+            <div className="h-12 flex items-center text-sm" style={{ color: IOS_LABEL, fontFamily: IOS_FONT }}>
+              Scene Partner is typing…
+            </div>
           ) : !clozeSubmitted ? (
             <motion.div
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.22, duration: 0.24 }}
-              className="flex gap-2"
+              transition={{ delay: 0.5, duration: 0.24 }}
+              className="flex"
             >
-              <input
-                className="rv-input-light flex-1 min-w-0"
-                placeholder="Type the missing word…"
+              <ComposerLine
+                segments={responseSegments}
                 value={clozeAnswer}
-                onChange={e => onClozeAnswerChange(e.target.value)}
-                onKeyDown={e => e.key === 'Enter' && clozeAnswer.trim() && onClozeSubmit()}
-                autoFocus
-                autoComplete="off"
-                autoCorrect="off"
-                spellCheck={false}
+                onChange={onClozeAnswerChange}
+                onSubmit={onClozeSubmit}
+                trailing={
+                  // Messenger-style send arrow inside the field: pops in once there's a word to send
+                  <motion.button
+                    onClick={onClozeSubmit}
+                    disabled={!clozeAnswer.trim()}
+                    aria-label="Send"
+                    title="Send (Enter)"
+                    whileHover={clozeAnswer.trim() ? { scale: 1.08 } : undefined}
+                    whileTap={clozeAnswer.trim() ? { scale: 0.88 } : undefined}
+                    animate={clozeAnswer.trim()
+                      ? { background: SENT_BUBBLE, scale: 1 }
+                      : { background: 'rgba(124,58,237,0.22)', scale: 0.9 }}
+                    transition={{ type: 'spring', stiffness: 500, damping: 26 }}
+                    className="w-9 h-9 rounded-full flex items-center justify-center text-white outline-none focus-visible:ring-2 focus-visible:ring-violet-500/40 disabled:cursor-not-allowed"
+                  >
+                    <ArrowUp className="h-5 w-5" strokeWidth={2.75} />
+                  </motion.button>
+                }
               />
-              <button
-                onClick={onClozeSubmit}
-                disabled={!clozeAnswer.trim()}
-                className="rv-btn-hero shrink-0"
-                style={{ width: 'auto', padding: '0 1.6rem' }}
-              >
-                Shoot ⚽
-              </button>
             </motion.div>
           ) : (
             // Same height as the input row: the composer morphs into the verdict
